@@ -4833,7 +4833,9 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
     [self openSettingsInScene:self.window.windowScene?:[self foregroundScene]];
 }
 - (void)openSettingsInScene:(UIWindowScene *)scene {
-    if(FMHostUI() && NSClassFromString(@"LCSharedUtils")) {
+    UIViewController *activeTask=[LCOrbitMultitask isEnabled]?[LCOrbitMultitask activeWindow]:nil;
+    BOOL hasVisibleGuestTask=(activeTask && !activeTask.view.hidden && activeTask.view.alpha>.05);
+    if(FMHostUI() && NSClassFromString(@"LCSharedUtils") && !hasVisibleGuestTask) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LCOpenFloatingMenuSettings" object:scene];
         return;
     }

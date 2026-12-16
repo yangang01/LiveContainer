@@ -714,6 +714,11 @@ static void PresenterReady(id scene,SEL selector) {
 
 static void RestoreAppearance(UIViewController *window) {
     if(OrbitPiPProtectedWindow(window)) return;
+    SEL termReq=NSSelectorFromString(@"isAppTerminationRequested");
+    if([window respondsToSelector:termReq] && ((BOOL(*)(id,SEL))objc_msgSend)(window,termReq)) {
+        window.view.hidden=YES;
+        return;
+    }
     NSDictionary *snapshot=objc_getAssociatedObject(window,&SnapshotKey);
     if(!snapshot) return;
     objc_setAssociatedObject(window,&ViewportReadyKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
