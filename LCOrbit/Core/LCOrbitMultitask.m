@@ -1,6 +1,7 @@
 #import "LCOrbitMultitask.h"
 #import "LCOrbitHost.h"
 #import "LCOrbitStorage.h"
+#import "../SDK/LCOrbitBuiltIn.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
@@ -30,6 +31,8 @@ static NSMutableArray<LCOrbitTaskWindow *> *TaskWindows;
 static __weak id ActiveWindow;
 static NSUUID *PendingLaunch;
 static NSDictionary *PendingGuest;
+static NSDictionary *SettingsTask;
+static BOOL SettingsActive;
 
 static id Call(id object,NSString *name) {
     SEL selector=NSSelectorFromString(name);
@@ -104,6 +107,36 @@ static void SetVisible(id window,BOOL visible) {
     SEL selector=NSSelectorFromString(@"orbit_setVisible:");
     if([window respondsToSelector:selector]) ((void(*)(id,SEL,BOOL))objc_msgSend)(window,selector,visible);
 }
+BOOL LCOrbitFloatingMenuSettingsActive(void) { return SettingsActive; }
+
+void LCOrbitBeginFloatingMenuSettings(BOOL resumeVirtualTask) {
+    if(SettingsActive) return;
+    if(resumeVirtualTask) {
+        for(NSDictionary *task in [LCOrbitMultitask runningTasks]) {
+            if([task[@"active"] boolValue]) {
+                SettingsTask=task;
+                break;
+            }
+        }
+    }
+    SettingsActive=YES;
+    [LCOrbitMultitask showHome];
+    if([LCOrbitMultitask respondsToSelector:@selector(refreshPresentation)]) [LCOrbitMultitask refreshPresentation];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LCFloatingMenuHostTabChanged" object:nil];
+}
+
+void LCOrbitEndFloatingMenuSettings(void) {
+    if(!SettingsActive) return;
+    NSDictionary *task=SettingsTask;
+    SettingsTask=nil;
+    for(id window in [LCOrbitMultitask windows]) SetVisible(window,NO);
+    ActiveWindow=nil;
+    SettingsActive=NO;
+    if([LCOrbitMultitask respondsToSelector:@selector(refreshPresentation)]) [LCOrbitMultitask refreshPresentation];
+    if(task && [LCOrbitMultitask isEnabled]) [LCOrbitMultitask activateTask:task error:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LCFloatingMenuHostTabChanged" object:nil];
+}
+
 static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     if(PendingLaunch!=token) return;
     PendingLaunch=nil;
@@ -276,7 +309,9 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         id window=entry.window,scene=Call(window,@"appSceneVC");
         SEL running=NSSelectorFromString(@"isAppRunning");
+        SEL terminating=NSSelectorFromString(@"isAppTerminationRequested");
         if(entry.closing || !window || ![scene respondsToSelector:running] || !((BOOL(*)(id,SEL))objc_msgSend)(scene,running)) continue;
+        if([window respondsToSelector:terminating] && ((BOOL(*)(id,SEL))objc_msgSend)(window,terminating)) continue;
         for(NSDictionary *guest in inventory) {
             if([guest[@"builtin"] boolValue] || ![entry.bundle isEqual:guest[@"path"]] ||
                ![entry.folder isEqual:CanonicalFolder(guest[@"folder"])]) continue;
@@ -312,6 +347,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     return nil;
 }
 + (BOOL)activateTask:(NSDictionary *)handle error:(NSError **)error {
+    if(SettingsActive) return Fail(error,@"请先退出微珠设置。");
     NSDictionary *task=[self currentTaskMatchingHandle:handle];
     if(!task) return Fail(error,@"这个任务已退出或重新启动，请重新打开任务切换。");
     DismissTaskOverview();
@@ -377,7 +413,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     }
 }
 + (void)didActivateWindow:(id)window {
-    if(![self isEnabled]) return;
+    if(SettingsActive || ![self isEnabled]) return;
     if([self isManagingWindows]) for(id other in [self windows]) if(other!=window) SetVisible(other,NO);
     ActiveWindow=window;
     RefreshAutomaticPiP();
@@ -392,7 +428,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         object:self userInfo:@{@"expanded":@NO}];
 }
 + (void)requestMenu {
-    if(!NSThread.isMainThread || ![self isEnabled] || [self usesSystemMenu]) return;
+    if(!NSThread.isMainThread || SettingsActive || ![self isEnabled] || [self usesSystemMenu]) return;
     [NSNotificationCenter.defaultCenter postNotificationName:LCOrbitMultitaskMenuRequestedNotification
         object:self userInfo:@{@"expanded":@YES}];
 }

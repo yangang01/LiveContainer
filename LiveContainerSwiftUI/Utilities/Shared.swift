@@ -86,13 +86,46 @@ struct PendingInstall: Equatable {
 class SharedModel: ObservableObject {
     @Published var selectedTab: LCTabIdentifier = .apps
     @Published var floatingMenuSettingsTab: LCTabIdentifier?
+    private var floatingSettingsPageVisible = false
+    weak var floatingSettingsNativeGuest: UIViewController?
+
+    func openFloatingMenuSettings(in tab: LCTabIdentifier) {
+        guard floatingMenuSettingsTab == nil else { return }
+        if #available(iOS 16.0, *) {
+            MultitaskDockManager.shared.setFloatingSettingsPresented(true)
+        }
+        LCOrbitBeginFloatingMenuSettings(floatingSettingsNativeGuest == nil)
+        floatingMenuSettingsTab = tab
+    }
+
+    func floatingMenuSettingsPageVisible(_ visible: Bool) {
+        floatingSettingsPageVisible = visible
+        finishFloatingMenuSettingsIfNeeded()
+    }
+
+    private func finishFloatingMenuSettingsIfNeeded() {
+        guard !floatingSettingsPageVisible, floatingMenuSettingsTab == nil,
+              LCOrbitFloatingMenuSettingsActive() else { return }
+        LCOrbitEndFloatingMenuSettings()
+        if #available(iOS 16.0, *) {
+            MultitaskDockManager.shared.setFloatingSettingsPresented(false)
+        }
+        let nativeGuestController = floatingSettingsNativeGuest
+        floatingSettingsNativeGuest = nil
+        if #available(iOS 16.0, *), LCFloatingMenuMultitaskingEnabled(),
+           let nativeGuest = nativeGuestController as? AppSceneViewController, nativeGuest.isAppRunning,
+           let session = nativeGuest.viewIfLoaded?.window?.windowScene?.session {
+            UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil, errorHandler: nil)
+        }
+    }
 
     func floatingMenuSettingsLink(in tab: LCTabIdentifier) -> Binding<Bool> {
         Binding(get: { self.floatingMenuSettingsTab == tab }, set: { active in
             if active {
-                self.floatingMenuSettingsTab = tab
+                self.openFloatingMenuSettings(in: tab)
             } else if self.floatingMenuSettingsTab == tab {
                 self.floatingMenuSettingsTab = nil
+                self.finishFloatingMenuSettingsIfNeeded()
             }
         })
     }
@@ -1113,7 +1146,7 @@ struct JITStreamerEBMountResponse : Codable {
 
 
 
-public enum LCTabIdentifier: Hashable {
+public enum LCTabIdentifier: String, Hashable {
     case sources
     case apps
     case tweaks

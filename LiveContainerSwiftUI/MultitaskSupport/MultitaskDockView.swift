@@ -137,6 +137,17 @@ class AppInfoProvider {
     @Published var settingsChanged: Bool = false
 
     @objc public var windowHostingView = VirtualWindowsHostView()
+    private var hostingWasHidden: Bool?
+
+    func setFloatingSettingsPresented(_ presented: Bool) {
+        if presented, hostingWasHidden == nil {
+            hostingWasHidden = windowHostingView.isHidden
+            windowHostingView.isHidden = true
+        } else if !presented, let wasHidden = hostingWasHidden {
+            hostingWasHidden = nil
+            windowHostingView.isHidden = wasHidden
+        }
+    }
     internal var hostingController: UIHostingController<AnyView>?
 
     public struct Constants {
@@ -447,12 +458,14 @@ class AppInfoProvider {
     }
     
     @objc public func showDock() {
+        guard hostingWasHidden == nil else { return }
         guard isDockEnabled() else { return }
         guard !isVisible, let hostingController = hostingController else { return }
         
         guard let keyWindow = self.keyWindow else { return }
         
         DispatchQueue.main.async {
+            guard self.hostingWasHidden == nil else { return }
             self.isVisible = true
             
             let screenBounds = keyWindow.bounds

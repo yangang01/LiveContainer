@@ -70,12 +70,17 @@ static void FMEndPreferenceSnapshot(void) {
 }
 static NSDictionary *GuestInfo(void) { return [LCOrbitHost guestInfo]; }
 static BOOL FMHostUI(void) { return [LCOrbitHost isHostUI]; }
+static char FMNativeGuestSceneKey;
+static BOOL FMIsNativeGuestScene(UIWindowScene *scene) {
+    return objc_getAssociatedObject(scene,&FMNativeGuestSceneKey)!=nil;
+}
 static BOOL FMHasVisibleGuestTask(void) {
     if(![LCOrbitMultitask isEnabled]) return NO;
     UIViewController *activeTask=[LCOrbitMultitask activeWindow];
     return activeTask && !activeTask.view.hidden && activeTask.view.alpha>.05;
 }
 static BOOL FMAllowedOnCurrentTab(void) {
+    if(FMHostUI() && LCOrbitFloatingMenuSettingsActive()) return NO;
     if(!FMHostUI() || FMHasVisibleGuestTask()) return YES;
     Class bridge=NSClassFromString(@"LCSharedUtils");
     SEL selector=NSSelectorFromString(@"floatingMenuAllowedOnHostTab");
@@ -1442,7 +1447,6 @@ static void FMEnsureWindowOrientationLayout(void) {
                 UIViewController *root = w.rootViewController;
                 if(root && root.isViewLoaded) {
                     if([root isKindOfClass:NSClassFromString(@"LCOrbitOverlayViewController")]) continue;
-                    if([root isKindOfClass:NSClassFromString(@"FMSettingsRootController")]) continue;
                     root.view.frame = targetBounds;
                     root.view.bounds = targetBounds;
                     [root.view setNeedsLayout];
@@ -1834,10 +1838,6 @@ static UIControl *FMSettingsNavigationRow(NSString *name,NSString *subtitle,NSSt
 }
 
 
-@interface FMSettingsRootController : UIViewController
-@property(nonatomic,strong) UIScrollView *contentScroll;
-- (void)rebuild;
-@end
 @interface FMSettingsSectionController : UIViewController
 @property(nonatomic,copy) NSString *sectionKey;
 @property(nonatomic,strong) UIScrollView *contentScroll;
@@ -2156,7 +2156,7 @@ UIButton *LCFloatingMenuCreateReturnBead(void) {
     UIWindowScene *fallback=nil;
     if(@available(iOS 13.0,*)) {
         for(UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-            if([s isKindOfClass:UIWindowScene.class] &&
+            if([s isKindOfClass:UIWindowScene.class] && !FMIsNativeGuestScene((UIWindowScene *)s) &&
                s.activationState==UISceneActivationStateForegroundActive) {
                 UIWindowScene *scene=(UIWindowScene *)s;
                 for(UIWindow *window in scene.windows) {
@@ -2172,6 +2172,10 @@ UIButton *LCFloatingMenuCreateReturnBead(void) {
     [self installInScene:nil];
 }
 - (void)installInScene:(UIWindowScene *)scene {
+    if(FMHostUI() && scene && FMIsNativeGuestScene(scene)) {
+        if(self.window.windowScene==scene) [self detachFromScene];
+        return;
+    }
     if(!scene || scene.activationState!=UISceneActivationStateForegroundActive) {
         UIWindowScene *current=self.window.windowScene;
         scene=current && current.activationState==UISceneActivationStateForegroundActive
@@ -4837,54 +4841,31 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
 - (void)openSettings {
     [self openSettingsInScene:self.window.windowScene?:[self foregroundScene]];
 }
+static NSString *const FMOpenHostSettingsRequest=@"LCOpenFloatingMenuSettingsOnReturn";
+
+BOOL LCOrbitConsumeFloatingMenuSettingsRequest(void) {
+    NSUserDefaults *defaults=[LCOrbitHost hostDefaults];
+    NSTimeInterval requested=[defaults doubleForKey:FMOpenHostSettingsRequest];
+    [defaults removeObjectForKey:FMOpenHostSettingsRequest];
+    NSTimeInterval age=NSDate.date.timeIntervalSince1970-requested;
+    return requested>0 && age>=0 && age<120;
+}
+
 - (void)openSettingsInScene:(UIWindowScene *)scene {
-    if(FMHostUI() && NSClassFromString(@"LCSharedUtils") && !FMHasVisibleGuestTask()) {
+    if(FMHostUI()) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LCOpenFloatingMenuSettings" object:scene];
         return;
     }
-    if(self.settingsWindow || !scene) return;
-    if(!self.orbitContext) self.orbitContext=[LCOrbitCore sharedCore].context;
-    // The Guest is still running, but its window must not receive any taps
-    // while native navigation is open. This is a separate opaque UIWindow.
-    [self persistAppsScroll];
-    self.reopenMenuAfterSettings=self.isOpen;
-    self.page=@"settings";
-    self.isOpen=NO;
-    [self removePanel];
-    [self.orb removeFromSuperview];self.orb=nil;
-    self.previousKeyWindow=nil;
-    for(UIWindow *candidate in scene.windows) {
-        if(candidate.isKeyWindow && candidate!=self.window) {
-            self.previousKeyWindow=candidate;
-            break;
-        }
+    if(!GuestInfo()) return;
+    NSUserDefaults *defaults=[LCOrbitHost hostDefaults];
+    [defaults setDouble:NSDate.date.timeIntervalSince1970 forKey:FMOpenHostSettingsRequest];
+    [defaults synchronize];
+    SetPref(@"lastActiveAppKey",@"ui");
+    NSError *error=nil;
+    if(![LCOrbitGuestService launchGuestPath:@"ui" uuid:nil error:&error]) {
+        [defaults removeObjectForKey:FMOpenHostSettingsRequest];
+        [self showMessage:@"无法打开微珠设置" details:error.localizedDescription?:@"请回到 LiveContainer 后重试。"];
     }
-    [self.orbitContext.overlays setModule:@"FloatingMenu" visible:NO];
-    UIWindow *settings=[[UIWindow alloc] initWithWindowScene:scene];
-    settings.frame=scene.coordinateSpace.bounds;
-    settings.windowLevel=MAX(UIWindowLevelNormal+90,self.window.windowLevel+0.5);
-    settings.backgroundColor=FMThemeColor(FMColorBackground);
-    settings.overrideUserInterfaceStyle=FMMenuOverride();
-    FMSettingsRootController *home=[FMSettingsRootController new];
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:home];
-    nav.navigationBar.prefersLargeTitles=YES;
-    FMApplyNavigationTheme(nav);
-    home.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]
-        initWithImage:[UIImage systemImageNamed:@"chevron.left"] style:UIBarButtonItemStylePlain
-        target:self action:@selector(closeSettings)];
-    home.navigationItem.leftBarButtonItem.accessibilityLabel=@"返回";
-    settings.rootViewController=nav;
-    self.settingsNavigation=nav;
-    self.settingsWindow=settings;
-    [settings makeKeyAndVisible];
-    self.orbPreviewHost=[[UIView alloc] initWithFrame:settings.bounds];
-    self.orbPreviewHost.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    self.orbPreviewHost.userInteractionEnabled=NO;
-    self.orbPreviewHost.accessibilityElementsHidden=YES;
-    [settings addSubview:self.orbPreviewHost];
-    [self refreshOrbPreview];
-    [self updateEasterEggSnowEffect];
-    FMLog(@"settings-open",@"navigation-window");
 }
 - (void)closeSettings {
     if(!self.settingsWindow) return;
@@ -4964,8 +4945,6 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
         controller.view.backgroundColor=FMThemeColor(FMColorBackground);
         if([controller isKindOfClass:FMSettingsSectionController.class])
             [(FMSettingsSectionController*)controller rebuild];
-        else if([controller isKindOfClass:FMSettingsRootController.class])
-            [(FMSettingsRootController*)controller rebuild];
         else if([controller isKindOfClass:FMDockSettingsController.class])
             [(FMDockSettingsController*)controller rebuild];
         else if([controller isKindOfClass:LCOrbitSharedTweaksViewController.class])
@@ -6663,97 +6642,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
 @end
 
 // Inset-grouped iOS settings home, separate from the in-Guest switcher.
-@implementation FMSettingsRootController
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.title=@"设置";
-    self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeAlways;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
-    UIScrollView *scroll=[UIScrollView new];
-    scroll.translatesAutoresizingMaskIntoConstraints=NO;
-    scroll.backgroundColor=UIColor.clearColor;
-    scroll.alwaysBounceVertical=YES;
-    scroll.showsVerticalScrollIndicator=YES;
-    [self.view addSubview:scroll];
-    [NSLayoutConstraint activateConstraints:@[
-        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
-    ]];
-    self.contentScroll=scroll;
-    [self rebuild];
-}
-- (UIControl *)navigationRow:(NSString *)name subtitle:(NSString *)subtitle
-                     symbol:(NSString *)symbol badgeColor:(UIColor *)badgeColor action:(SEL)action {
-    return FMSettingsNavigationRow(name,subtitle,symbol,badgeColor,self,action);
-}
-- (void)openApps {
-    FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:@"apps"];
-    [self.navigationController pushViewController:detail animated:YES];
-}
-- (void)openDiagnostics {
-    FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:@"diagnostics"];
-    [self.navigationController pushViewController:detail animated:YES];
-}
-- (void)rebuild {
-    if(!self.isViewLoaded || !self.contentScroll) return;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
-    UIScrollView *scroll=self.contentScroll;
-    CGFloat oldOffset=scroll.contentOffset.y;
-    for(UIView *view in [scroll.subviews copy])
-        if([view isKindOfClass:UIStackView.class]) [view removeFromSuperview];
-    UIStackView *stack=[UIStackView new];
-    stack.axis=UILayoutConstraintAxisVertical;
-    stack.alignment=UIStackViewAlignmentFill;
-    stack.spacing=12;
-    stack.translatesAutoresizingMaskIntoConstraints=NO;
-    [scroll addSubview:stack];
-    [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:18],
-        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-18],
-        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:18],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-36],
-        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-36]
-    ]];
-    FMManager *manager=[FMManager shared];
-    // Display/Appearance and Interaction are inline on the root settings
-    // page. Less frequently used management sections navigate.
-    [manager populateSettingsCategory:@"appearance" stack:stack];
-    UIView *gap=[UIView new];[gap.heightAnchor constraintEqualToConstant:12].active=YES;
-    [stack addArrangedSubview:gap];
-    [manager populateSettingsCategory:@"behavior" stack:stack];
-    UIView *secondGap=[UIView new];
-    [secondGap.heightAnchor constraintEqualToConstant:12].active=YES;
-    [stack addArrangedSubview:secondGap];
-    [manager section:@"管理与支持" sub:nil in:stack];
-    UIControl *apps=[self navigationRow:@"微珠快捷列表" subtitle:@"收藏、排序与独立设置"
-                               symbol:@"square.stack.3d.up.fill"
-                           badgeColor:[UIColor colorWithRed:0/255.0 green:122/255.0 blue:255/255.0 alpha:1.0]
-                               action:@selector(openApps)];
-    [apps.heightAnchor constraintEqualToConstant:60].active=YES;
-    UIControl *logs=[self navigationRow:@"诊断日志" subtitle:@"查看、导出和清除运行日志"
-                               symbol:@"waveform.path.ecg.rectangle.fill"
-                           badgeColor:[UIColor colorWithRed:175/255.0 green:82/255.0 blue:222/255.0 alpha:1.0]
-                               action:@selector(openDiagnostics)];
-    [logs.heightAnchor constraintEqualToConstant:60].active=YES;
-    NSMutableArray<UIView *> *mgmtRows=[NSMutableArray array];
-    if(apps) [mgmtRows addObject:apps];
-    if(logs) [mgmtRows addObject:logs];
-    UIView *mgmtCard=FMCreateGroupedCard(mgmtRows,58);
-    if(mgmtCard) [stack addArrangedSubview:mgmtCard];
-    UIView *space=[UIView new];[space.heightAnchor constraintEqualToConstant:14].active=YES;
-    [stack addArrangedSubview:space];
-    [manager appendResetStyleRow:stack];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if(self.contentScroll!=scroll || !scroll.window) return;
-        [scroll layoutIfNeeded];
-        CGFloat maxY=MAX(0,scroll.contentSize.height-scroll.bounds.size.height);
-        [scroll setContentOffset:CGPointMake(0,MIN(oldOffset,maxY)) animated:NO];
-    });
-}
-@end
-
 @implementation FMSettingsSectionController
 - (instancetype)initWithSection:(NSString *)key {
     if((self=[super initWithNibName:nil bundle:nil])) _sectionKey=[key copy];
@@ -8143,6 +8031,12 @@ void LCFloatingMenuRegisterWithOrbit(LCOrbitCore *core) {
     FMInstallOrientationHooks();
     [core registerModule:[LCFloatingMenuModule new]];
     [LCOrbitHostSettings installWithOpenSettings:^(UIWindowScene *scene) { [[FMManager shared] openSettingsInScene:scene]; }];
+}
+
+void LCOrbitMarkNativeGuestScene(UIWindowScene *scene) {
+    objc_setAssociatedObject(scene,&FMNativeGuestSceneKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    FMManager *manager=[FMManager shared];
+    if(manager.window.windowScene==scene) [manager detachFromScene];
 }
 
 NSDictionary<NSString *, id> *LCFloatingMenuPreferences(void) {

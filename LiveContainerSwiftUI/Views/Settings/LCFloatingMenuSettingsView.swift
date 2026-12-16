@@ -26,6 +26,7 @@ extension View {
 }
 
 struct LCFloatingMenuSettingsView: View {
+    @EnvironmentObject private var sharedModel: SharedModel
     @State private var preferences: [String: Any] = [:]
     @State private var multitasking = false
     @State private var switcherMode = 0
@@ -110,6 +111,9 @@ struct LCFloatingMenuSettingsView: View {
         }
         .navigationTitle("微珠设置")
         .navigationBarTitleDisplayMode(.inline)
+        .background(LCFloatingSettingsLifecycle { visible in
+            sharedModel.floatingMenuSettingsPageVisible(visible)
+        })
         .onAppear(perform: reload)
         .alert("设置未保存", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("确定") { error = nil }
@@ -185,6 +189,34 @@ struct LCFloatingMenuSettingsView: View {
             LCFloatingMenuSettingsDetail(title: title, section: section)
         } label: {
             Text(title)
+        }
+    }
+}
+
+private struct LCFloatingSettingsLifecycle: UIViewControllerRepresentable {
+    let onVisibilityChanged: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onVisibilityChanged = onVisibilityChanged
+    }
+
+    final class Controller: UIViewController {
+        var onVisibilityChanged: ((Bool) -> Void)?
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            onVisibilityChanged?(true)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            onVisibilityChanged?(false)
         }
     }
 }

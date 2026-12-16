@@ -4,6 +4,7 @@
 #import "LCOrbitGuestUIKitDiagnostics.h"
 #import "LCOrbitStorage.h"
 #import "LCOrbitTaskSwitcher.h"
+#import "../SDK/LCOrbitBuiltIn.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -761,6 +762,7 @@ static void RestoreAppearance(UIViewController *window) {
 }
 
 static void SetVisible(UIViewController *window,SEL selector,BOOL visible) {
+    if(visible && LCOrbitFloatingMenuSettingsActive()) return;
     if(OrbitPiPProtectedWindow(window)) return;
     [window.view.layer removeAllAnimations];
     window.view.transform=CGAffineTransformIdentity;
@@ -782,7 +784,7 @@ static void NotifyReactivatedGuest(UIViewController *window) {
         @"trigger":@"host-task-activation"} kind:@"runtime"];
 }
 static void Activate(UIViewController *window,SEL selector) {
-    if(![LCOrbitMultitask isEnabled] || OrbitPiPProtectedWindow(window)) return;
+    if(LCOrbitFloatingMenuSettingsActive() || ![LCOrbitMultitask isEnabled] || OrbitPiPProtectedWindow(window)) return;
     if(Fullscreen()) for(UIViewController *other in [LCOrbitMultitask windows])
         SetVisible(other,selector,other==window);
     SetVisible(window,selector,YES);
@@ -915,7 +917,7 @@ static void SyncNativeDockSurface(void) {
             if(NativeDockSurface) break;
         }
     }
-    ApplyDockSurfaceVisibility(NativeDockSurface,BeadMenu());
+    ApplyDockSurfaceVisibility(NativeDockSurface,BeadMenu() || LCOrbitFloatingMenuSettingsActive());
 }
 static void WindowDidAddSubview(UIWindow *window,SEL selector,UIView *subview) {
     ((void(*)(id,SEL,id))OriginalWindowDidAddSubview)(window,selector,subview);
@@ -926,22 +928,24 @@ static void WindowDidAddSubview(UIWindow *window,SEL selector,UIView *subview) {
     }
 }
 static void ShowDock(id dock,SEL selector) {
-    if(BeadMenu()) {
+    if(BeadMenu() || LCOrbitFloatingMenuSettingsActive()) {
         // Task registration should not open another menu or show LC's Dock.
         SyncNativeDockSurface();
     } else ((void(*)(id,SEL))OriginalShowDock)(dock,selector);
 }
 static void ShowHidden(id dock,SEL selector) {
+    if(LCOrbitFloatingMenuSettingsActive()) return;
     if(BeadMenu()) [LCOrbitMultitask requestMenu];
     else ((void(*)(id,SEL))OriginalShowHidden)(dock,selector);
 }
 static void ToggleDock(id dock,SEL selector) {
+    if(LCOrbitFloatingMenuSettingsActive()) return;
     if(BeadMenu()) [LCOrbitMultitask requestMenu];
     else ((void(*)(id,SEL))OriginalToggleDock)(dock,selector);
 }
 static void HostingBringToFront(UIView *hosting,SEL selector,UIView *view) {
     ((void(*)(id,SEL,id))OriginalBringToFront)(hosting,selector,view);
-    if(![LCOrbitMultitask isEnabled]) return;
+    if(LCOrbitFloatingMenuSettingsActive() || ![LCOrbitMultitask isEnabled]) return;
     // LC's Swift Dock reorders the task view directly, bypassing orbit_activate.
     for(UIViewController *window in [LCOrbitMultitask windows]) {
         if(window.view!=view) continue;
@@ -1177,6 +1181,7 @@ static void PiPStarting(id manager,SEL selector,id controller) {
     }
     // Persist visibility across deferred native Dock animations and mode changes.
     SyncNativeDockSurface();
+    if(LCOrbitFloatingMenuSettingsActive()) return;
     if(Fullscreen() && found.count) {
         InstallFinalSceneHook();
         UIViewController *active=[self activeWindow];
@@ -1197,7 +1202,7 @@ static void PiPStarting(id manager,SEL selector,id controller) {
             // LC's hide animation clears isVisible only in its completion.
             // A quick off/on/off must not leave the restored Dock invisible.
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.5*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-                if(!Fullscreen() && [LCOrbitMultitask windows].count)
+                if(!LCOrbitFloatingMenuSettingsActive() && !Fullscreen() && [LCOrbitMultitask windows].count)
                     ((void(*)(id,SEL))OriginalShowDock)(Dock(),NSSelectorFromString(@"showDock"));
             });
         }

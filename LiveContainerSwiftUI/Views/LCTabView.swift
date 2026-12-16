@@ -71,15 +71,31 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
-        .onAppear(perform: updateFloatingMenuVisibility)
-        .onChange(of: sharedModel.selectedTab) { _ in updateFloatingMenuVisibility() }
+        .onAppear {
+            if LCOrbitConsumeFloatingMenuSettingsRequest() {
+                let saved = UserDefaults.standard.string(forKey: "LCLastHostTab").flatMap(LCTabIdentifier.init(rawValue:))
+                if let saved, sharedModel.multiLCStatus != 2 || saved == .apps || saved == .settings {
+                    sharedModel.selectedTab = saved
+                }
+                sharedModel.openFloatingMenuSettings(in: sharedModel.selectedTab)
+            } else if sharedModel.floatingSettingsNativeGuest != nil {
+                sharedModel.openFloatingMenuSettings(in: sharedModel.selectedTab)
+            }
+            UserDefaults.standard.set(sharedModel.selectedTab.rawValue, forKey: "LCLastHostTab")
+            updateFloatingMenuVisibility()
+        }
+        .onChange(of: sharedModel.selectedTab) { tab in
+            UserDefaults.standard.set(tab.rawValue, forKey: "LCLastHostTab")
+            updateFloatingMenuVisibility()
+        }
         .onChange(of: sharedModel.floatingMenuSettingsTab) { _ in updateFloatingMenuVisibility() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCOpenFloatingMenuSettings"))) { notification in
             if let sourceScene = notification.object as? UIWindowScene,
                let scene = sceneDelegate.window?.windowScene, scene !== sourceScene {
                 return
             }
-            sharedModel.floatingMenuSettingsTab = sharedModel.selectedTab
+            guard sharedModel.floatingMenuSettingsTab == nil else { return }
+            sharedModel.openFloatingMenuSettings(in: sharedModel.selectedTab)
         }
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)
         .environmentObject(downloadHelper)

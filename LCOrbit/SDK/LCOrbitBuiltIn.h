@@ -1,10 +1,17 @@
 #import <UIKit/UIKit.h>
 
+@class UIButton, UIImage, UIViewController, UIWindowScene;
+
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT void LCOrbitStartBuiltIn(void);
 FOUNDATION_EXPORT UIButton *LCFloatingMenuCreateReturnBead(void);
 FOUNDATION_EXPORT BOOL LCFloatingMenuPrefersLeftEdge(void);
+FOUNDATION_EXPORT BOOL LCOrbitConsumeFloatingMenuSettingsRequest(void);
+FOUNDATION_EXPORT void LCOrbitBeginFloatingMenuSettings(BOOL resumeVirtualTask);
+FOUNDATION_EXPORT void LCOrbitEndFloatingMenuSettings(void);
+FOUNDATION_EXPORT BOOL LCOrbitFloatingMenuSettingsActive(void);
+FOUNDATION_EXPORT void LCOrbitMarkNativeGuestScene(UIWindowScene *scene);
 FOUNDATION_EXPORT NSNotificationName const LCFloatingMenuPlacementDidChangeNotification;
 FOUNDATION_EXPORT NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification;
 FOUNDATION_EXPORT NSDictionary<NSString *, id> *LCFloatingMenuPreferences(void);

@@ -50,19 +50,27 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     let initSize: CGSize
     let onAppInitialize: (Int32, Error?) -> Void
     let onReturnHome: () -> Void
+    let onOpenFloatingSettings: (AppSceneViewController) -> Void
     
     class Coordinator: NSObject, AppSceneViewControllerDelegate {
         let onExit: () -> Void
         let onAppInitialize: (Int32, Error?) -> Void
         var onReturnHome: () -> Void
-        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void, onReturnHome: @escaping () -> Void) {
+        var onOpenFloatingSettings: (AppSceneViewController) -> Void
+        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void,
+             onReturnHome: @escaping () -> Void, onOpenFloatingSettings: @escaping (AppSceneViewController) -> Void) {
             self.onAppInitialize = onAppInitialize
             self.onExit = onExit
             self.onReturnHome = onReturnHome
+            self.onOpenFloatingSettings = onOpenFloatingSettings
         }
 
         func appSceneVCRequestsReturnHome(_ vc: AppSceneViewController!) {
             onReturnHome()
+        }
+
+        func appSceneVCRequestsFloatingMenuSettings(_ vc: AppSceneViewController!) {
+            if let vc { onOpenFloatingSettings(vc) }
         }
         
         func appSceneVCAppDidExit(_: AppSceneViewController!) {
@@ -109,7 +117,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(onAppInitialize: onAppInitialize, onExit: {
             show = false
-        }, onReturnHome: onReturnHome)
+        }, onReturnHome: onReturnHome, onOpenFloatingSettings: onOpenFloatingSettings)
     }
     
     func makeUIViewController(context: Context) -> UIViewController {
@@ -118,6 +126,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     
     func updateUIViewController(_ vc: UIViewController, context: Context) {
         context.coordinator.onReturnHome = onReturnHome
+        context.coordinator.onOpenFloatingSettings = onOpenFloatingSettings
         if let vc = vc as? AppSceneViewController {
             if !show {
                 vc.terminate()
@@ -165,6 +174,21 @@ struct MultitaskAppWindow: View {
                     if let session = DataManager.shared.model.mainWindowSession {
                         UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { error in
                             NSLog("[LC] Could not activate the main window: %@", error.localizedDescription)
+                        }
+                    } else {
+                        openWindow(id: "Main")
+                    }
+                }, onOpenFloatingSettings: { guest in
+                    let model = DataManager.shared.model
+                    guard model.floatingMenuSettingsTab == nil else { return }
+                    model.floatingSettingsNativeGuest = guest
+                    if let session = model.mainWindowSession, UIApplication.shared.openSessions.contains(session) {
+                        let tab = model.selectedTab
+                        model.openFloatingMenuSettings(in: tab)
+                        UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { error in
+                            model.floatingSettingsNativeGuest = nil
+                            model.floatingMenuSettingsLink(in: tab).wrappedValue = false
+                            NSLog("[LC] Could not open floating menu settings: %@", error.localizedDescription)
                         }
                     } else {
                         openWindow(id: "Main")

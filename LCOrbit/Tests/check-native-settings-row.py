@@ -17,7 +17,11 @@ assert 'name: Notification.Name("LCOrbitOpenHostSettings")' not in settings
 assert "Form {" in native and '.navigationTitle("微珠设置")' in native
 assert "LCFloatingMenuSetPreference" in native
 assert "LCOpenFloatingMenuSettings" in bead and "LCOpenFloatingMenuSettings" in tabs
-assert "sharedModel.floatingMenuSettingsTab = sharedModel.selectedTab" in tabs
+assert "sharedModel.openFloatingMenuSettings(in: sharedModel.selectedTab)" in tabs
+assert "LCOrbitConsumeFloatingMenuSettingsRequest()" in tabs
+assert 'launchGuestPath:@"ui" uuid:nil' in bead
+assert "FMSettingsRootController" not in bead
+assert "LCFloatingSettingsLifecycle" in native
 assert native.count(".navigationBarTitleDisplayMode(.inline)") >= 2
 assert ".navigationBarHidden(true)" not in native and "UINavigationController(rootViewController:" not in native
 assert "postNotificationName:LCOrbitSettingsToolbarDidChangeNotification object:self" in tweaks

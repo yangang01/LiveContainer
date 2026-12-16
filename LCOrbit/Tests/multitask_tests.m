@@ -2,6 +2,7 @@
 #import "LCOrbitMultitask.h"
 #import "LCOrbitHost.h"
 #import "LCOrbitStorage.h"
+#import "../SDK/LCOrbitBuiltIn.h"
 
 static NSUserDefaults *Defaults;
 static BOOL Host=YES, Hooks=YES;
@@ -396,9 +397,21 @@ int main(void) {
                 @"a task terminating in the background cannot be resumed from the deck or Dock");
             wb.defersClose=NO;[wb closeWindow];
             Expect([bridge activateTask:card error:&error] && [bridge isCurrentGuest:a],@"card selection reuses original running task");
+            LCOrbitBeginFloatingMenuSettings(YES);
+            Expect(LCOrbitFloatingMenuSettingsActive() && ![bridge activeWindow] && wa.running,
+                @"opening settings hides the current task without closing it");
+            [bridge didActivateWindow:wa];
+            Expect(![bridge activeWindow],@"activation cannot cover settings while it is open");
+            LCOrbitBeginFloatingMenuSettings(YES);
+            LCOrbitEndFloatingMenuSettings();
+            Expect(!LCOrbitFloatingMenuSettingsActive() && [bridge activeWindow]==wa,
+                @"closing settings restores the same running task once");
+            LCOrbitBeginFloatingMenuSettings(YES);
             NSMutableDictionary *forged=[card mutableCopy];forged[@"folder"]=@"/other-scope/A.app";
             Expect(![bridge closeTask:forged error:&error] && wa.running,@"card close rejects forged scope");
             wa.running=NO;
+            LCOrbitEndFloatingMenuSettings();
+            Expect(![bridge activeWindow],@"closing settings does not restore an exited task");
             Expect([bridge runningTasks].count==0 && ![bridge activateTask:card error:&error],@"exited tasks are removed from overview and stale selection rejected");
             [bridge forgetWindow:wa];
             Expect([bridge launchGuest:a error:&error],@"same task identity can restart after exit");
@@ -418,6 +431,12 @@ int main(void) {
             Expect(![bridge closeGuest:namesake error:&error] && NativeCloses==0,@"native close rejects different-scope namesake");
             NSDictionary *nativeCard=[bridge runningTasks].firstObject;
             Expect([nativeCard[@"native"] boolValue] && !nativeCard[@"window"] && [nativeCard[@"token"] isEqual:NativeTask[@"token"]],@"native descriptor retains token without virtual-view placeholder");
+            NSUInteger activationsBeforeSettings=NativeActivations;
+            LCOrbitBeginFloatingMenuSettings(YES);
+            Expect([bridge setEnabled:NO error:&error],@"multitasking can be turned off from settings");
+            LCOrbitEndFloatingMenuSettings();
+            Expect(NativeActivations==activationsBeforeSettings,@"closing settings cannot reopen a task while multitasking is off");
+            Expect([bridge setEnabled:YES error:&error],@"multitasking can be turned back on");
             Expect([bridge closeTask:nativeCard error:&error] && NativeCloses==1,@"exact native close reaches matching system scene");
             Expect(![bridge closeTask:nativeCard error:&error] && NativeCloses==1,@"stale native close cannot reach another task");
             [bridge setUseSystemMenu:NO error:&error];

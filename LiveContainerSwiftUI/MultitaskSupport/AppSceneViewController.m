@@ -223,6 +223,7 @@
         [self.contentView addSubview:self.presenter.presentationView];
     }
     [self.view addSubview:_contentView];
+    if([self usesSeparateGuestWindow]) [self installReturnBead];
     
     // If we have a staging URL scheme, pass it now
     NSString *launchUrl = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
@@ -241,12 +242,19 @@
     [self.view.window.windowScene _registerSettingsDiffActionArray:@[self] forKey:self.sceneID];
 }
 
+- (BOOL)usesSeparateGuestWindow {
+    return self.isNativeWindow && ![self.delegate isKindOfClass:DecoratedAppSceneViewController.class];
+}
+
 - (void)installReturnBead {
     if (self.returnBead || self.isAppTerminationCleanUpCalled) return;
+    if(self.view.window.windowScene) LCOrbitMarkNativeGuestScene(self.view.window.windowScene);
     UIButton *bead = LCFloatingMenuCreateReturnBead();
     self.returnBead = bead;
     bead.translatesAutoresizingMaskIntoConstraints = NO;
     [bead addTarget:self action:@selector(returnToContainer) forControlEvents:UIControlEventTouchUpInside];
+    [bead addGestureRecognizer:[[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(openFloatingMenuSettings:)]];
     [self.view addSubview:bead];
     UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -261,6 +269,14 @@
 
 - (void)returnBeadPlacementChanged:(NSNotification *)notification {
     [self updateReturnBeadEdge];
+}
+
+- (void)openFloatingMenuSettings:(UILongPressGestureRecognizer *)gesture {
+    if(gesture.state!=UIGestureRecognizerStateBegan || !self.view.window.windowScene) return;
+    id<AppSceneViewControllerDelegate> delegate=self.delegate;
+    if([delegate respondsToSelector:@selector(appSceneVCRequestsFloatingMenuSettings:)]) {
+        [delegate appSceneVCRequestsFloatingMenuSettings:self];
+    }
 }
 
 - (void)updateReturnBeadEdge {
@@ -437,6 +453,7 @@
 
 - (void)viewDidMoveToWindow:(UIWindow *)newWindow shouldAppearOrDisappear:(BOOL)appear {
     [super viewDidMoveToWindow:newWindow shouldAppearOrDisappear:appear];
+    if(newWindow.windowScene && [self usesSeparateGuestWindow]) LCOrbitMarkNativeGuestScene(newWindow.windowScene);
     if(!newWindow) {
         if(self.sceneID) {
             [self.view.window.windowScene _unregisterSettingsDiffActionArrayForKey:self.sceneID];
