@@ -35,6 +35,12 @@ struct LCTabView: View {
     }
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
+
+    private func updateFloatingMenuVisibility() {
+        LCSharedUtils.setFloatingMenuAllowedOnHostTab(
+            sharedModel.selectedTab == .apps && sharedModel.floatingMenuSettingsTab != .apps
+        )
+    }
     
     var body: some View {
         TabView(selection: $sharedModel.selectedTab) {
@@ -46,6 +52,7 @@ struct LCTabView: View {
                     .tag(LCTabIdentifier.sources)
             }
             LCAppListView()
+                .environment(\.lcHomeWallpaper, homeWallpaper)
                 .tabItem {
                     Label("lc.tabView.apps".loc, systemImage: "square.stack.3d.up.fill")
                 }
@@ -64,17 +71,16 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
-        .onAppear {
-            LCSharedUtils.setFloatingMenuAllowedOnHostTab(sharedModel.selectedTab == .apps)
+        .onAppear(perform: updateFloatingMenuVisibility)
+        .onChange(of: sharedModel.selectedTab) { _ in updateFloatingMenuVisibility() }
+        .onChange(of: sharedModel.floatingMenuSettingsTab) { _ in updateFloatingMenuVisibility() }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCOpenFloatingMenuSettings"))) { notification in
+            if let sourceScene = notification.object as? UIWindowScene,
+               let scene = sceneDelegate.window?.windowScene, scene !== sourceScene {
+                return
+            }
+            sharedModel.floatingMenuSettingsTab = sharedModel.selectedTab
         }
-        .onChange(of: sharedModel.selectedTab) { tab in
-            LCSharedUtils.setFloatingMenuAllowedOnHostTab(tab == .apps)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCOpenFloatingMenuSettings"))) { _ in
-            sharedModel.selectedTab = .settings
-            sharedModel.showFloatingMenuSettings = true
-        }
-        .environment(\.lcHomeWallpaper, homeWallpaper)
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){

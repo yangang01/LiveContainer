@@ -141,9 +141,22 @@ static NSString *StringPref(NSString *key,NSString *def) {
     id v=FMStaged[Pref(key)] ?: [HostDefaults() objectForKey:Pref(key)];
     return [v isKindOfClass:NSString.class]?v:def;
 }
-static void SetPref(NSString *key,id value) {
+NSNotificationName const LCFloatingMenuPlacementDidChangeNotification=@"LCFloatingMenuPlacementDidChange";
+
+BOOL LCFloatingMenuPrefersLeftEdge(void) {
+    return BoolPref(@"onLeft",NO);
+}
+
+static NSError *FMWritePreference(NSString *key,id value) {
     [HostDefaults() setObject:value forKey:Pref(key)];
     NSError *error=[LCOrbitStorage lastError];
+    if(!error && [key isEqualToString:@"onLeft"])
+        [NSNotificationCenter.defaultCenter postNotificationName:LCFloatingMenuPlacementDidChangeNotification object:nil];
+    return error;
+}
+
+static void SetPref(NSString *key,id value) {
+    NSError *error=FMWritePreference(key,value);
     if(error) [NSNotificationCenter.defaultCenter postNotificationName:@"LCOrbitConfigurationWriteFailed"
         object:nil userInfo:@{@"error":error}];
 }
@@ -4822,7 +4835,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
 }
 - (void)openSettingsInScene:(UIWindowScene *)scene {
     if(FMHostUI() && NSClassFromString(@"LCSharedUtils")) {
-        [NSNotificationCenter.defaultCenter postNotificationName:@"LCOpenFloatingMenuSettings" object:nil];
+        [NSNotificationCenter.defaultCenter postNotificationName:@"LCOpenFloatingMenuSettings" object:scene];
         return;
     }
     if(self.settingsWindow || !scene) return;
@@ -8234,10 +8247,10 @@ NSDictionary<NSString *, id> *LCFloatingMenuPreferences(void) {
 }
 
 NSError *LCFloatingMenuSetPreference(NSString *key,id value) {
-    [HostDefaults() setObject:value forKey:Pref(key)];
-    NSError *error=[LCOrbitStorage lastError];
+    NSError *error=FMWritePreference(key,value);
     if(error) return error;
     FMManager *manager=[FMManager shared];
+    if([key isEqualToString:@"onLeft"]) manager.left=[value boolValue];
     if([key isEqualToString:@"appearanceMode"])
         manager.overlayView.overrideUserInterfaceStyle=FMMenuOverride();
     if([key isEqualToString:@"keepScreenAwake"]) [manager syncScreenAwakeState];
@@ -8292,4 +8305,33 @@ UIViewController *LCFloatingMenuMakeSettingsDetail(NSString *section) {
     FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:section];
     [FMManager shared].nativeSettingsDetail=detail;
     return detail;
+}
+
+NSArray<NSDictionary<NSString *, id> *> *LCFloatingMenuManagedApps(void) {
+    FMManager *manager=[FMManager shared];
+    manager.apps=InstalledAppsCached();
+    NSMutableArray *result=[NSMutableArray arrayWithCapacity:manager.apps.count];
+    for(NSDictionary *app in [manager visibleApps]) {
+        NSString *identifier=FMAppKey(app);
+        if(!identifier.length) continue;
+        NSMutableDictionary *row=[app mutableCopy];
+        row[@"settingsID"]=identifier;
+        row[@"autoPiP"]=@([LCOrbitMultitask automaticPiPEnabledForGuest:app]);
+        [result addObject:row];
+    }
+    return result;
+}
+
+UIImage *LCFloatingMenuManagedAppIcon(NSDictionary<NSString *, id> *app) {
+    return FMGuestIconSized(app,40*MAX(1,UIScreen.mainScreen.scale));
+}
+
+NSError *LCFloatingMenuSetAppAutoPiP(NSDictionary<NSString *, id> *app, BOOL enabled) {
+    NSError *error=nil;
+    [LCOrbitMultitask setAutomaticPiPEnabled:enabled forGuest:app error:&error];
+    return error;
+}
+
+NSString *LCFloatingMenuHostSettingsIdentifier(void) {
+    return GuestID();
 }

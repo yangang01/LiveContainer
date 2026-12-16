@@ -4,6 +4,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT void LCOrbitStartBuiltIn(void);
 FOUNDATION_EXPORT UIButton *LCFloatingMenuCreateReturnBead(void);
+FOUNDATION_EXPORT BOOL LCFloatingMenuPrefersLeftEdge(void);
+FOUNDATION_EXPORT NSNotificationName const LCFloatingMenuPlacementDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification;
 FOUNDATION_EXPORT NSDictionary<NSString *, id> *LCFloatingMenuPreferences(void);
 FOUNDATION_EXPORT NSError * _Nullable LCFloatingMenuSetPreference(NSString *key, id value);
 FOUNDATION_EXPORT BOOL LCFloatingMenuMultitaskingEnabled(void);
@@ -14,5 +17,9 @@ FOUNDATION_EXPORT NSInteger LCFloatingMenuSwitcherPresentation(void);
 FOUNDATION_EXPORT NSError * _Nullable LCFloatingMenuSetSwitcherPresentation(NSInteger presentation);
 FOUNDATION_EXPORT void LCFloatingMenuResetAppearance(void);
 FOUNDATION_EXPORT UIViewController *LCFloatingMenuMakeSettingsDetail(NSString *section);
+FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, id> *> *LCFloatingMenuManagedApps(void);
+FOUNDATION_EXPORT UIImage * _Nullable LCFloatingMenuManagedAppIcon(NSDictionary<NSString *, id> *app);
+FOUNDATION_EXPORT NSError * _Nullable LCFloatingMenuSetAppAutoPiP(NSDictionary<NSString *, id> *app, BOOL enabled);
+FOUNDATION_EXPORT NSString *LCFloatingMenuHostSettingsIdentifier(void);
 
 NS_ASSUME_NONNULL_END

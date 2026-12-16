@@ -85,7 +85,17 @@ struct PendingInstall: Equatable {
 
 class SharedModel: ObservableObject {
     @Published var selectedTab: LCTabIdentifier = .apps
-    @Published var showFloatingMenuSettings = false
+    @Published var floatingMenuSettingsTab: LCTabIdentifier?
+
+    func floatingMenuSettingsLink(in tab: LCTabIdentifier) -> Binding<Bool> {
+        Binding(get: { self.floatingMenuSettingsTab == tab }, set: { active in
+            if active {
+                self.floatingMenuSettingsTab = tab
+            } else if self.floatingMenuSettingsTab == tab {
+                self.floatingMenuSettingsTab = nil
+            }
+        })
+    }
     @Published var deepLink: URL?
     @Published var pendingInstall: PendingInstall?
     

@@ -279,14 +279,6 @@ extension View {
         .homeNavigationBarMaterial(wallpaper.isVisible)
     }
 
-    @ViewBuilder
-    func revealHomeWallpaper(_ wallpaper: LCHomeWallpaper) -> some View {
-        if #available(iOS 16.0, *) {
-            scrollContentBackground(wallpaper.isVisible ? .hidden : .automatic)
-        } else {
-            self
-        }
-    }
 }
 
 struct LCHomeBackgroundView: View {

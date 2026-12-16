@@ -868,6 +868,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 placement: .navigationBarDrawer(displayMode: .automatic)
             )
             .homeWallpaper(wallpaper)
+            .floatingMenuSettingsDestination(in: .apps)
             .coordinateSpace(name: "scroll")
             .onAppear {
                 if !didAppear {

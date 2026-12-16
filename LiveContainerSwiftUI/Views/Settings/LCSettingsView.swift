@@ -33,7 +33,6 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 }
 
 struct LCSettingsView: View {
-    @Environment(\.lcHomeWallpaper) private var wallpaper
     @State var errorShow = false
     @State var errorInfo = ""
     @State var successShow = false
@@ -137,7 +136,7 @@ struct LCSettingsView: View {
                         }
                     }
                     if #available(iOS 16.0, *) {
-                        NavigationLink(isActive: $sharedModel.showFloatingMenuSettings) {
+                        NavigationLink(isActive: sharedModel.floatingMenuSettingsLink(in: .settings)) {
                             LCFloatingMenuSettingsView()
                         } label: {
                             categoryRow(
@@ -282,8 +281,7 @@ struct LCSettingsView: View {
                         }
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .background(wallpaper.isVisible ? Color.clear : Color(UIColor.systemGroupedBackground))
-                    .listRowBackground(wallpaper.isVisible ? Color.clear : Color(UIColor.systemGroupedBackground))
+                    .background(Color(UIColor.systemGroupedBackground))
                     .listRowInsets(EdgeInsets())
 
                 if sharedModel.developerMode {
@@ -344,8 +342,6 @@ struct LCSettingsView: View {
                     }
                 }
             }
-            .revealHomeWallpaper(wallpaper)
-            .homeWallpaper(wallpaper)
             .softTopScrollEdge()
             .navigationBarTitle("lc.tabView.settings".loc)
             .alert("lc.common.error".loc, isPresented: $errorShow){

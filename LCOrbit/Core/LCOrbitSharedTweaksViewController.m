@@ -2,7 +2,10 @@
 #import "LCOrbitTweakSync.h"
 #import "LCOrbitTweakCenterViews.h"
 #import "LCOrbitHost.h"
+#import "../SDK/LCOrbitBuiltIn.h"
 #import <math.h>
+
+NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSettingsToolbarDidChange";
 
 @interface LCOrbitSharedTweaksViewController () <UITableViewDataSource,UITableViewDelegate>
 @property(nonatomic,strong) UITableView *table;
@@ -221,6 +224,7 @@
     ]];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"操作" menu:menu];
     self.navigationItem.rightBarButtonItem.enabled=!self.busy;
+    [NSNotificationCenter.defaultCenter postNotificationName:LCOrbitSettingsToolbarDidChangeNotification object:self];
 }
 - (void)confirmShare:(BOOL)share {
     if(self.busy || ![LCOrbitHost isHostUI]) return;

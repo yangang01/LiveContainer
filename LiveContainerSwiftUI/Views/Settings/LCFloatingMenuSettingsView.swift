@@ -1,5 +1,30 @@
 import SwiftUI
 
+private struct LCFloatingMenuSettingsDestination: ViewModifier {
+    let tab: LCTabIdentifier
+    @EnvironmentObject private var sharedModel: SharedModel
+
+    func body(content: Content) -> some View {
+        content.background {
+            if #available(iOS 16.0, *) {
+                NavigationLink(isActive: sharedModel.floatingMenuSettingsLink(in: tab)) {
+                    LCFloatingMenuSettingsView()
+                } label: {
+                    EmptyView()
+                }
+                .hidden()
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+extension View {
+    func floatingMenuSettingsDestination(in tab: LCTabIdentifier) -> some View {
+        modifier(LCFloatingMenuSettingsDestination(tab: tab))
+    }
+}
+
 struct LCFloatingMenuSettingsView: View {
     @State private var preferences: [String: Any] = [:]
     @State private var multitasking = false
@@ -20,6 +45,10 @@ struct LCFloatingMenuSettingsView: View {
                 }
                 ColorPicker("日间主题色", selection: accent("accentLight", fallbackRGB: 0x245DAB), supportsOpacity: false)
                 ColorPicker("夜间主题色", selection: accent("accentDark", fallbackRGB: 0x8AC9FF), supportsOpacity: false)
+                Picker("停靠位置", selection: preference("onLeft", default: false)) {
+                    Text("左侧").tag(true)
+                    Text("右侧").tag(false)
+                }
                 detail("侧边栏", section: "dock")
             }
 
@@ -71,7 +100,9 @@ struct LCFloatingMenuSettingsView: View {
             }
 
             Section("管理与支持") {
-                detail("应用管理", section: "apps")
+                NavigationLink("应用管理") {
+                    LCFloatingMenuAppsView()
+                }
                 detail("应用兼容性", section: "compatibility")
                 detail("共享 Tweaks", section: "tweaks")
                 detail("微珠运行日志", section: "menuLogs")
@@ -83,6 +114,7 @@ struct LCFloatingMenuSettingsView: View {
             }
         }
         .navigationTitle("微珠设置")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: reload)
         .alert("设置未保存", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("确定") { error = nil }
@@ -152,28 +184,89 @@ struct LCFloatingMenuSettingsView: View {
     private func detail(_ title: String, section: String) -> some View {
         NavigationLink {
             LCFloatingMenuSettingsDetail(title: title, section: section)
-                .navigationBarHidden(true)
         } label: {
             Text(title)
         }
     }
 }
 
-private struct LCFloatingMenuSettingsDetail: UIViewControllerRepresentable {
+private struct LCFloatingMenuSettingsDetail: View {
     let title: String
     let section: String
-    @Environment(\.dismiss) private var dismiss
+    @State private var controller: UIViewController?
+    @State private var actions: [UIBarButtonItem] = []
 
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let detail = LCFloatingMenuMakeSettingsDetail(section)
-        detail.loadViewIfNeeded()
-        detail.navigationItem.title = title
-        let back = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"),
-                                   primaryAction: UIAction { _ in dismiss() })
-        back.accessibilityLabel = "返回"
-        detail.navigationItem.leftBarButtonItems = [back] + (detail.navigationItem.leftBarButtonItems ?? [])
-        return UINavigationController(rootViewController: detail)
+    var body: some View {
+        Group {
+            if let controller {
+                LCSettingsControllerContent(controller: controller)
+            } else {
+                Color(UIColor.systemGroupedBackground)
+            }
+        }
+        .background(Color(UIColor.systemGroupedBackground).ignoresSafeArea())
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                HStack {
+                    ForEach(actions, id: \.self) { item in
+                        if let menu = item.menu {
+                            LCSettingsToolbarMenu(title: item.title ?? "操作", menu: menu, enabled: item.isEnabled)
+                                .fixedSize()
+                        } else {
+                            Button(item.title ?? item.accessibilityLabel ?? "操作") {
+                                if let action = item.action {
+                                    UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+                                }
+                            }
+                            .disabled(!item.isEnabled)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            guard controller == nil else { return }
+            let detail = LCFloatingMenuMakeSettingsDetail(section)
+            detail.loadViewIfNeeded()
+            controller = detail
+            refreshToolbar(for: detail)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .LCOrbitSettingsToolbarDidChange)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard let controller, notification.object as? UIViewController === controller else { return }
+            refreshToolbar(for: controller)
+        }
     }
 
-    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+    private func refreshToolbar(for controller: UIViewController) {
+        let item = controller.navigationItem
+        actions = (item.leftBarButtonItems ?? []) + (item.rightBarButtonItems ?? [])
+    }
+}
+
+private struct LCSettingsControllerContent: UIViewControllerRepresentable {
+    let controller: UIViewController
+
+    func makeUIViewController(context: Context) -> UIViewController { controller }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+
+private struct LCSettingsToolbarMenu: UIViewRepresentable {
+    let title: String
+    let menu: UIMenu
+    let enabled: Bool
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        button.setTitle(title, for: .normal)
+        button.menu = menu
+        button.isEnabled = enabled
+    }
 }
