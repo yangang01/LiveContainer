@@ -8,6 +8,8 @@ bead = (root / "LCFloatingMenu/LCFloatingMenu.m").read_text()
 tweaks = (root / "LCOrbit/Core/LCOrbitSharedTweaksViewController.m").read_text()
 guest = (root / "LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m").read_text()
 apps = (root / "LiveContainerSwiftUI/Views/Settings/LCFloatingMenuAppsView.swift").read_text()
+modules = (root / "LiveContainerSwiftUI/Views/LCTweaksView.swift").read_text()
+diagnostics = (root / "LiveContainerSwiftUI/Views/Settings/LCOrbitDiagnosticsView.swift").read_text()
 
 assert "NavigationLink(isActive: sharedModel.floatingMenuSettingsLink(in: .settings))" in settings
 assert "LCFloatingMenuSettingsView()" in settings
@@ -23,7 +25,11 @@ assert "publisher(for: .LCOrbitSettingsToolbarDidChange)" in native
 assert 'preference("onLeft", default: false)' in native
 assert "LCFloatingMenuPrefersLeftEdge()" in guest
 assert "name:LCFloatingMenuPlacementDidChangeNotification" in guest
-pip_write = apps.split("private func setAutoPiP", 1)[1].split("private func boolean", 1)[0]
-assert "apps[index].autoPiP = enabled" in pip_write and "reload" not in pip_write
+assert 'NavigationLink("微珠快捷列表")' in native and "autoPiP" not in apps
+assert 'NavigationLink("共享模块")' in modules and 'detail("共享 Tweaks"' not in native
+assert 'NavigationLink("诊断")' in settings and "LCOrbitSetUIKitDiagnosticsEnabled" in diagnostics
+assert "LCOrbitReadDiagnosticLog(log.isAudit)" in diagnostics
+assert "ToolbarItemGroup(placement: .navigationBarTrailing)" in native
+assert "加载共享微珠 dylib" not in bead
 assert all(text not in bead for text in ("配置与更新", "FMFetchUpdateRelease", "autoCheckUpdate"))
 print("Built-in settings navigation and update removal: PASS")

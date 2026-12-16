@@ -4,16 +4,13 @@ struct LCFloatingMenuAppsView: View {
     private struct App: Identifiable {
         let id: String
         let info: [String: Any]
-        var autoPiP: Bool
         var path: String { info["path"] as? String ?? id }
         var title: String { info["title"] as? String ?? path }
-        var supportsPiP: Bool { info["builtin"] as? Bool != true }
     }
 
     @State private var apps: [App] = []
     @State private var preferences: [String: Any] = [:]
     @State private var error: String?
-    @State private var hostOpacity = 0.72
 
     private var favorites: [String] {
         preferences["LCFloatingMenu.favoritePaths"] as? [String] ?? []
@@ -28,7 +25,7 @@ struct LCFloatingMenuAppsView: View {
         Form {
             Section {
                 if apps.isEmpty {
-                    Text("暂无可管理的应用").foregroundStyle(.secondary)
+                    Text("暂无可加入快捷列表的应用").foregroundStyle(.secondary)
                 }
                 ForEach(apps) { app in
                     appRow(app)
@@ -37,7 +34,7 @@ struct LCFloatingMenuAppsView: View {
             } header: {
                 Text("应用列表")
             } footer: {
-                Text("最多收藏四个应用。点「编辑」可以排序，右侧开关控制离开 LiveContainer 时的自动画中画。")
+                Text("最多收藏四个应用。点「编辑」可以调整顺序。")
             }
 
             if !missingFavorites.isEmpty {
@@ -53,27 +50,9 @@ struct LCFloatingMenuAppsView: View {
                 }
             }
 
-            Section("LiveContainer 独立设置") {
-                let id = LCFloatingMenuHostSettingsIdentifier()
-                let override = boolean("override." + id, default: false)
-                Toggle("启用独立设置", isOn: override)
-                VStack(alignment: .leading) {
-                    Text("微珠透明度")
-                    Slider(value: $hostOpacity, in: 0.2...1) { Text("微珠透明度") } onEditingChanged: { editing in
-                        if !editing && !save("appAlpha." + id, hostOpacity) {
-                            resetHostOpacity()
-                        }
-                    }
-                }
-                .disabled(!override.wrappedValue)
-                Toggle("双击展开", isOn: boolean("doubleTap." + id, default: false))
-                    .disabled(!override.wrappedValue)
-                Toggle("切换前确认", isOn: boolean("appEnabled." + id,
-                                                   default: preferences["LCFloatingMenu.confirm"] as? Bool ?? true))
-                    .disabled(!override.wrappedValue)
-            }
+
         }
-        .navigationTitle("应用管理")
+        .navigationTitle("微珠快捷列表")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .navigationBarTrailing) { EditButton() } }
         .onAppear(perform: reload)
@@ -114,26 +93,82 @@ struct LCFloatingMenuAppsView: View {
             .accessibilityHidden(true)
 
             Text(app.title).frame(maxWidth: .infinity, alignment: .leading)
-            if app.supportsPiP {
-                Toggle(isOn: Binding(get: { app.autoPiP }, set: { setAutoPiP($0, for: app) })) {
-                    Text("\(app.title) 自动画中画")
-                }
-                .labelsHidden()
-            }
+
         }
     }
 
     private func reload() {
         preferences = LCFloatingMenuPreferences()
         reloadApps()
-        resetHostOpacity()
     }
 
     private func reloadApps() {
         apps = LCFloatingMenuManagedApps().compactMap { info in
             guard let id = info["settingsID"] as? String else { return nil }
-            return App(id: id, info: info, autoPiP: info["autoPiP"] as? Bool ?? false)
+            return App(id: id, info: info)
         }
+    }
+
+    @discardableResult
+    private func save(_ key: String, _ value: Any) -> Bool {
+        if let failure = LCFloatingMenuSetPreference(key, value) {
+            error = failure.localizedDescription
+            return false
+        }
+        preferences["LCFloatingMenu." + key] = value
+        return true
+    }
+
+    private func reorder(from offsets: IndexSet, to destination: Int) {
+        var order = apps.map(\.id)
+        order.move(fromOffsets: offsets, toOffset: destination)
+        if save("menuOrder", order) {
+            reloadApps()
+        }
+    }
+}
+
+
+struct LCFloatingMenuHostSettingsView: View {
+    @State private var preferences: [String: Any] = [:]
+    @State private var hostOpacity = 0.72
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section("LiveContainer 独立设置") {
+                let id = LCFloatingMenuHostSettingsIdentifier()
+                let override = boolean("override." + id, default: false)
+                Toggle("启用独立设置", isOn: override)
+                VStack(alignment: .leading) {
+                    Text("微珠透明度")
+                    Slider(value: $hostOpacity, in: 0.2...1) { Text("微珠透明度") } onEditingChanged: { editing in
+                        if !editing && !save("appAlpha." + id, hostOpacity) {
+                            resetHostOpacity()
+                        }
+                    }
+                }
+                .disabled(!override.wrappedValue)
+                Toggle("双击展开", isOn: boolean("doubleTap." + id, default: false))
+                    .disabled(!override.wrappedValue)
+                Toggle("切换前确认", isOn: boolean("appEnabled." + id,
+                                                   default: preferences["LCFloatingMenu.confirm"] as? Bool ?? true))
+                    .disabled(!override.wrappedValue)
+            }
+        }
+        .navigationTitle("主界面独立设置")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+        .alert("设置未保存", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("确定") { error = nil }
+        } message: {
+            Text(error ?? "")
+        }
+    }
+
+    private func reload() {
+        preferences = LCFloatingMenuPreferences()
+        resetHostOpacity()
     }
 
     private func resetHostOpacity() {
@@ -153,25 +188,8 @@ struct LCFloatingMenuAppsView: View {
         return true
     }
 
-    private func setAutoPiP(_ enabled: Bool, for app: App) {
-        guard let index = apps.firstIndex(where: { $0.id == app.id }) else { return }
-        if let failure = LCFloatingMenuSetAppAutoPiP(app.info, enabled) {
-            error = failure.localizedDescription
-        } else {
-            apps[index].autoPiP = enabled
-        }
-    }
-
     private func boolean(_ key: String, default fallback: Bool) -> Binding<Bool> {
         Binding(get: { preferences["LCFloatingMenu." + key] as? Bool ?? fallback },
                 set: { _ = save(key, $0) })
-    }
-
-    private func reorder(from offsets: IndexSet, to destination: Int) {
-        var order = apps.map(\.id)
-        order.move(fromOffsets: offsets, toOffset: destination)
-        if save("menuOrder", order) {
-            reloadApps()
-        }
     }
 }

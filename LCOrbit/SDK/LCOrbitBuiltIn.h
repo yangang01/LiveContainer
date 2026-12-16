@@ -19,7 +19,15 @@ FOUNDATION_EXPORT void LCFloatingMenuResetAppearance(void);
 FOUNDATION_EXPORT UIViewController *LCFloatingMenuMakeSettingsDetail(NSString *section);
 FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, id> *> *LCFloatingMenuManagedApps(void);
 FOUNDATION_EXPORT UIImage * _Nullable LCFloatingMenuManagedAppIcon(NSDictionary<NSString *, id> *app);
-FOUNDATION_EXPORT NSError * _Nullable LCFloatingMenuSetAppAutoPiP(NSDictionary<NSString *, id> *app, BOOL enabled);
+FOUNDATION_EXPORT NSInteger LCOrbitAppTopInsetMode(NSString *bundlePath);
+FOUNDATION_EXPORT NSError * _Nullable LCOrbitSetAppTopInsetMode(NSString *bundlePath, NSInteger mode);
+FOUNDATION_EXPORT BOOL LCOrbitAppAutoPiPEnabled(NSString *bundlePath, BOOL shared);
+FOUNDATION_EXPORT NSError * _Nullable LCOrbitSetAppAutoPiP(NSString *bundlePath, BOOL shared, BOOL enabled);
 FOUNDATION_EXPORT NSString *LCFloatingMenuHostSettingsIdentifier(void);
+FOUNDATION_EXPORT BOOL LCOrbitUIKitDiagnosticsEnabled(void);
+FOUNDATION_EXPORT void LCOrbitSetUIKitDiagnosticsEnabled(BOOL enabled);
+FOUNDATION_EXPORT NSData *LCOrbitReadDiagnosticLog(BOOL tweakAudit);
+FOUNDATION_EXPORT void LCOrbitRefreshTweakAudit(void);
+FOUNDATION_EXPORT void LCOrbitClearDiagnosticLog(BOOL tweakAudit);
 
 NS_ASSUME_NONNULL_END

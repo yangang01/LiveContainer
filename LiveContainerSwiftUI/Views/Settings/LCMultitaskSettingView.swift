@@ -19,6 +19,8 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
+    @State private var displayPreferences: [String: Any] = [:]
+    @State private var displayError: String?
     
     var body: some View {
         List {
@@ -85,8 +87,30 @@ struct LCMultitaskSettingView: View {
                     Text("lc.settings.hideCollapsedDock".loc)
                 }
             }
+            Section("屏幕与旋转") {
+                Toggle("左横屏自适应", isOn: displayPreference("unlockOrientation", default: true))
+                Toggle("锁定禁右横屏", isOn: displayPreference("lockBanRightLandscape", default: true))
+                Toggle("保持屏幕常亮", isOn: displayPreference("keepScreenAwake", default: false))
+            }
         }
         .navigationTitle("lc.appBanner.multitask".loc)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { displayPreferences = LCFloatingMenuPreferences() }
+        .alert("设置未保存", isPresented: Binding(get: { displayError != nil }, set: { if !$0 { displayError = nil } })) {
+            Button("确定") { displayError = nil }
+        } message: {
+            Text(displayError ?? "")
+        }
+    }
+
+    private func displayPreference(_ key: String, default fallback: Bool) -> Binding<Bool> {
+        let storageKey = "LCFloatingMenu." + key
+        return Binding(get: { displayPreferences[storageKey] as? Bool ?? fallback }, set: { value in
+            if let error = LCFloatingMenuSetPreference(key, value) {
+                displayError = error.localizedDescription
+            } else {
+                displayPreferences[storageKey] = value
+            }
+        })
     }
 }

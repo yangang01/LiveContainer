@@ -10,6 +10,7 @@ NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSe
 @interface LCOrbitSharedTweaksViewController () <UITableViewDataSource,UITableViewDelegate>
 @property(nonatomic,strong) UITableView *table;
 @property(nonatomic,strong) UILabel *summaryLabel;
+@property(nonatomic,strong) UIView *summaryHeader;
 @property(nonatomic,copy) NSArray<NSDictionary *> *inventory;
 @property(nonatomic,strong) NSMutableSet<NSString *> *selectedNames;
 @property(nonatomic,strong) UIColor *backgroundColor;
@@ -38,8 +39,8 @@ NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSe
     return self;
 }
 - (void)updateNavigationTheme {
-    self.title=@"插件管理";
-    self.navigationItem.title=@"插件管理";
+    self.title=@"共享模块";
+    self.navigationItem.title=@"共享模块";
     self.navigationItem.titleView=nil;
     if(@available(iOS 11.0, *)) {
         self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
@@ -119,6 +120,7 @@ NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSe
     summary.textColor=self.secondaryColor;
     [header addSubview:summary];
     table.tableHeaderView=header;
+    self.summaryHeader=header;
     self.summaryLabel=summary;
     if(![LCOrbitHost isHostUI]) {
         summary.text=@"共享插件管理仅在 LiveContainer 主界面开放。";
@@ -176,6 +178,9 @@ NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSe
         if([item[@"canShare"] boolValue]) available++;
         if([item[@"shared"] boolValue]) shared++;
     }
+    BOOL hasInventory=self.inventory.count>0;
+    UIView *summary=hasInventory?self.summaryHeader:nil;
+    if(self.table.tableHeaderView!=summary) self.table.tableHeaderView=summary;
     self.summaryLabel.text=[NSString stringWithFormat:
         @"已选 %lu · 可共享 %lu · 已共享 %lu",
         (unsigned long)self.selectedNames.count,(unsigned long)available,(unsigned long)shared];
@@ -216,12 +221,12 @@ NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSe
         clear.attributes=UIMenuElementAttributesDisabled;
         refresh.attributes=UIMenuElementAttributesDisabled;
     }
-    UIMenu *menu=[UIMenu menuWithChildren:@[
+    UIMenu *menu=[UIMenu menuWithChildren:hasInventory?@[
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline
                     children:@[share,revoke]],
         [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline
                     children:@[selectAvailable,selectShared,clear,refresh]]
-    ]];
+    ]:@[refresh]];
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"操作" menu:menu];
     self.navigationItem.rightBarButtonItem.enabled=!self.busy;
     [NSNotificationCenter.defaultCenter postNotificationName:LCOrbitSettingsToolbarDidChangeNotification object:self];
@@ -266,20 +271,21 @@ NSNotificationName const LCOrbitSettingsToolbarDidChangeNotification=@"LCOrbitSe
     return section==0?1:(NSInteger)self.inventory.count;
 }
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section==0?@"App 管理":(self.inventory.count?@"全局插件列表":@"暂无可管理的全局 dylib");
+    return section==0?@"App 模块":(self.inventory.count?@"全局模块":@"暂无可共享的全局模块");
 }
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section==0?@"在每个插件的详情中单独设置自动共享。关闭自动共享不会删除已有共享副本。":nil;
+    return section==0 && self.inventory.count?
+        @"可在模块详情中设置自动共享。关闭后，已有的共享副本仍会保留。":nil;
 }
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if(indexPath.section==0) {
         static NSString *appID=@"LCTweakAppAssignmentCell";
         UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:appID];
         if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:appID];
-        cell.textLabel.text=@"按 App 分配插件";
+        cell.textLabel.text=@"按 App 分配模块";
         cell.textLabel.textColor=self.textColor;
         cell.textLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-        cell.detailTextLabel.text=@"配置每个 App 的插件";
+        cell.detailTextLabel.text=nil;
         cell.detailTextLabel.textColor=self.secondaryColor;
         cell.backgroundColor=self.surfaceColor;
         cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;

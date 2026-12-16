@@ -13,6 +13,7 @@ diag = diag_file.read_text() if diag_file.exists() else ""
 header = header_file.read_text() if header_file.exists() else ""
 logger = (root / "LCOrbit/Core/LCOrbitLog.m").read_text()
 menu = (root / "LCFloatingMenu/LCFloatingMenu.m").read_text()
+settings = (root / "LiveContainerSwiftUI/Views/Settings/LCOrbitDiagnosticsView.swift").read_text()
 build = (root / "LiveContainer.xcodeproj/project.pbxproj").read_text()
 ui = (root / "LCOrbit/Core/LCOrbitMultitaskUI.m").read_text()
 
@@ -103,8 +104,8 @@ checks = {
         'NSSelectorFromString(@"events")' in logger and
         'NSClassFromString(@"LCOrbitGuestUIKitDiagnostics")' in logger,
     "user can enable on host":
-        "guestUIKitDiagnosticsChanged:" in menu and
-        "[LCOrbitGuestUIKitDiagnostics isEnabled]" in menu,
+        "LCOrbitSetUIKitDiagnosticsEnabled(enabled)" in settings and
+        "[LCOrbitGuestUIKitDiagnostics setEnabled:enabled]" in menu,
     "compiled for iOS arm64":
         "LCOrbit/Core/LCOrbitGuestUIKitDiagnostics.m" in build,
     "public header exists":

@@ -612,6 +612,14 @@ static void GuestTakeSnapshot(NSString *reason) {
     @finally {GuestUnlockFile(lock);}
     return result?:@[];
 }
++ (void)clearEvents {
+    if(![LCOrbitHost isHostUI]) return;
+    int lock=GuestLockFile();
+    if(lock<0) return;
+    @try {
+        [GuestEncode(@[]) writeToFile:GuestDiagnosticPath() options:NSDataWritingAtomic error:nil];
+    } @finally { GuestUnlockFile(lock); }
+}
 + (void)notifyGuestActivatedBundle:(NSString *)bundle container:(NSString *)container {
     if(![LCOrbitHost isHostUI]) return;
     NSString *name=GuestActivationNotificationName(bundle,container);

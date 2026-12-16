@@ -206,6 +206,14 @@ struct LCSettingsView: View {
                     }
                 }
 
+                if #available(iOS 16.0, *) {
+                    Section {
+                        NavigationLink("诊断") {
+                            LCOrbitDiagnosticsView()
+                        }
+                    }
+                }
+
                 if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
                     Section{
                         NavigationLink {

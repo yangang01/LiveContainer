@@ -2033,7 +2033,6 @@ static void FMPopItems(NSArray<NSDictionary *> *items,NSArray<UIView *> *divider
 - (NSArray<NSDictionary *> *)orderedAppsForMenu;
 - (void)closeSettings;
 - (void)populateSettingsCategory:(NSString *)category stack:(UIStackView *)stack;
-- (void)compatibilityPage:(UIStackView *)stack;
 - (void)updateSettingsContent;
 - (void)appendResetStyleRow:(UIStackView *)stack;
 - (void)performResetAllSettings;
@@ -5029,8 +5028,6 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
         UIView *sw6=[self switchRowWithTitle:@"显示重启按钮" key:@"showRestart" defaultValue:YES tag:3];
         UIView *appCard=FMCreateGroupedCard(@[sw4,sw7,sw5,sw6],16);
         if(appCard) [s addArrangedSubview:appCard];
-    } else if([category isEqualToString:@"compatibility"]) {
-        [self compatibilityPage:s];
     } else if([category isEqualToString:@"apps"]) {
         [self managePage:s];
         [self spacer:s size:20];
@@ -6017,73 +6014,6 @@ static UIImage *FMCreateWinterSnowImage(FMSnowflakeStyle style) {
     }
 }
 
-- (void)compatibilityPage:(UIStackView *)stack {
-    [self section:@"应用兼容性" sub:@"默认：完整窗口由 App 自行避让；UIKit：实验性同步宿主安全区，不压缩 App 画面；物理：将窗口避开顶部，可能压缩部分内容。部分 App 需关闭任务后重启。" in:stack];
-    [self spacer:stack size:10];
-    [self section:@"Guest UIKit 诊断" sub:@"仅用于排查多任务 App 的真实安全区。开启后重启目标 App；需要目标 App 已加载共享微珠 dylib。只记录窗口、控件类型和几何信息，不记录页面文字。" in:stack];
-    UISegmentedControl *guestDiag=[[UISegmentedControl alloc] initWithItems:@[@"关闭",@"记录"]];
-    guestDiag.selectedSegmentIndex=[LCOrbitGuestUIKitDiagnostics isEnabled]?1:0;
-    guestDiag.accessibilityLabel=@"LiveProcess UIKit 布局诊断";
-    [guestDiag addTarget:self action:@selector(guestUIKitDiagnosticsChanged:)
-            forControlEvents:UIControlEventValueChanged];
-    [self addRow:guestDiag height:40 to:stack];
-    [self spacer:stack size:14];
-
-    // Settings is a one-off screen, not the drawer's hot path; keep the
-    // uncached scan so the switches never render a stale inventory.
-    NSArray<NSDictionary *> *apps=InstalledApps();
-    NSMutableArray<UIView *> *rows=[NSMutableArray arrayWithCapacity:apps.count];
-    for(NSDictionary *app in apps) {
-        // LC's scene bundleId is the relative installation path, not CFBundleIdentifier.
-        NSString *bundle=app[@"path"];
-        NSString *title=app[@"title"]?:bundle?:@"App";
-        UIView *row=[UIView new];
-        UIView *icon=[self iconViewForApp:app size:42];
-        icon.translatesAutoresizingMaskIntoConstraints=NO;
-        icon.userInteractionEnabled=NO;
-        [row addSubview:icon];
-        UILabel *name=[self label:title size:15 weight:UIFontWeightMedium];
-        name.translatesAutoresizingMaskIntoConstraints=NO;
-        name.numberOfLines=1;
-        name.lineBreakMode=NSLineBreakByTruncatingTail;
-        [row addSubview:name];
-        UISegmentedControl *mode=[[UISegmentedControl alloc] initWithItems:@[@"默认",@"UIKit",@"物理"]];
-        mode.translatesAutoresizingMaskIntoConstraints=NO;
-        mode.selectedSegmentIndex=[LCOrbitMultitask topInsetModeForBundle:bundle];
-        mode.enabled=bundle.length>0;
-        mode.accessibilityLabel=[title stringByAppendingString:@"，顶部安全区模式"];
-        [mode setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        objc_setAssociatedObject(mode,@selector(guestTopInsetModeChanged:),bundle,OBJC_ASSOCIATION_COPY_NONATOMIC);
-        [mode addTarget:self action:@selector(guestTopInsetModeChanged:) forControlEvents:UIControlEventValueChanged];
-        [row addSubview:mode];
-        [NSLayoutConstraint activateConstraints:@[
-            [row.heightAnchor constraintEqualToConstant:68],
-            [icon.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:15],
-            [icon.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-            [icon.widthAnchor constraintEqualToConstant:42],
-            [icon.heightAnchor constraintEqualToConstant:42],
-            [name.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:11],
-            [name.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-            [name.trailingAnchor constraintLessThanOrEqualToAnchor:mode.leadingAnchor constant:-8],
-            [mode.widthAnchor constraintEqualToConstant:174],
-            [mode.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-12],
-            [mode.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
-        ]];
-        [rows addObject:row];
-    }
-    UIView *card=FMCreateGroupedCard(rows,68);
-    if(card) [stack addArrangedSubview:card];
-    if(!apps.count) [self note:@"暂无已安装的应用" in:stack];
-}
-- (void)guestUIKitDiagnosticsChanged:(UISegmentedControl *)control {
-    [LCOrbitGuestUIKitDiagnostics setEnabled:control.selectedSegmentIndex==1];
-    control.selectedSegmentIndex=[LCOrbitGuestUIKitDiagnostics isEnabled]?1:0;
-}
-- (void)guestTopInsetModeChanged:(UISegmentedControl *)control {
-    NSString *bundle=objc_getAssociatedObject(control,@selector(guestTopInsetModeChanged:));
-    if(bundle.length) [LCOrbitMultitask setTopInsetMode:control.selectedSegmentIndex forBundle:bundle];
-}
-
 - (void)perAppPage:(UIStackView*)s {
     [self section:FMHostUI()?@"LC 主界面独立设置":@"当前 App 独立设置" sub:GuestID() in:s];
     [self settingSwitch:s title:@"启用独立设置" key:[@"override." stringByAppendingString:GuestID()] defaultValue:NO tag:7];
@@ -6753,10 +6683,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
                      symbol:(NSString *)symbol badgeColor:(UIColor *)badgeColor action:(SEL)action {
     return FMSettingsNavigationRow(name,subtitle,symbol,badgeColor,self,action);
 }
-- (void)openCompatibility {
-    FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:@"compatibility"];
-    [self.navigationController pushViewController:detail animated:YES];
-}
 - (void)openApps {
     FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:@"apps"];
     [self.navigationController pushViewController:detail animated:YES];
@@ -6764,17 +6690,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
 - (void)openDiagnostics {
     FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:@"diagnostics"];
     [self.navigationController pushViewController:detail animated:YES];
-}
-- (void)openSharedTweaks {
-    if(!FMHostUI()) return;
-    LCOrbitSharedTweaksViewController *manager=
-        [[LCOrbitSharedTweaksViewController alloc]
-            initWithBackground:FMThemeColor(FMColorBackground)
-            surface:FMThemeColor(FMColorSurface)
-            text:FMThemeColor(FMColorText)
-            secondary:FMThemeColor(FMColorSecondary)
-            accent:FMAccent()];
-    [self.navigationController pushViewController:manager animated:YES];
 }
 - (void)rebuild {
     if(!self.isViewLoaded || !self.contentScroll) return;
@@ -6807,24 +6722,11 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     [secondGap.heightAnchor constraintEqualToConstant:12].active=YES;
     [stack addArrangedSubview:secondGap];
     [manager section:@"管理与支持" sub:nil in:stack];
-    UIControl *apps=[self navigationRow:@"应用管理" subtitle:FMHostUI()?@"收藏、排序、自动画中画与独立设置":@"收藏、排序与独立设置"
+    UIControl *apps=[self navigationRow:@"微珠快捷列表" subtitle:@"收藏、排序与独立设置"
                                symbol:@"square.stack.3d.up.fill"
                            badgeColor:[UIColor colorWithRed:0/255.0 green:122/255.0 blue:255/255.0 alpha:1.0]
                                action:@selector(openApps)];
     [apps.heightAnchor constraintEqualToConstant:60].active=YES;
-    UIControl *compatibility=[self navigationRow:@"应用兼容性" subtitle:@"按 App 选择兼容性启动方式"
-        symbol:@"checkmark.shield.fill"
-        badgeColor:[UIColor colorWithRed:255/255.0 green:149/255.0 blue:0/255.0 alpha:1.0]
-        action:@selector(openCompatibility)];
-    [compatibility.heightAnchor constraintEqualToConstant:60].active=YES;
-    UIControl *shared=nil;
-    if(FMHostUI()) {
-        shared=[self navigationRow:@"插件管理" subtitle:@"按 App 分配、启停和批量共享"
-                                   symbol:@"puzzlepiece.extension.fill"
-                               badgeColor:[UIColor colorWithRed:88/255.0 green:86/255.0 blue:214/255.0 alpha:1.0]
-                                   action:@selector(openSharedTweaks)];
-        [shared.heightAnchor constraintEqualToConstant:60].active=YES;
-    }
     UIControl *logs=[self navigationRow:@"诊断日志" subtitle:@"查看、导出和清除运行日志"
                                symbol:@"waveform.path.ecg.rectangle.fill"
                            badgeColor:[UIColor colorWithRed:175/255.0 green:82/255.0 blue:222/255.0 alpha:1.0]
@@ -6832,8 +6734,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     [logs.heightAnchor constraintEqualToConstant:60].active=YES;
     NSMutableArray<UIView *> *mgmtRows=[NSMutableArray array];
     if(apps) [mgmtRows addObject:apps];
-    if(compatibility) [mgmtRows addObject:compatibility];
-    if(shared) [mgmtRows addObject:shared];
     if(logs) [mgmtRows addObject:logs];
     UIView *mgmtCard=FMCreateGroupedCard(mgmtRows,58);
     if(mgmtCard) [stack addArrangedSubview:mgmtCard];
@@ -6860,7 +6760,7 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     }
     NSDictionary *titles=@{@"appearance":@"显示与外观",@"behavior":@"交互与切换",
-                           @"apps":@"应用管理",@"compatibility":@"应用兼容性",@"diagnostics":@"诊断日志"};
+                           @"apps":@"微珠快捷列表",@"diagnostics":@"诊断日志"};
     self.title=titles[self.sectionKey]?:@"设置";
     self.view.backgroundColor=FMThemeColor(FMColorBackground);
     UIScrollView *scroll=[UIScrollView new];
@@ -8295,12 +8195,10 @@ void LCFloatingMenuResetAppearance(void) {
 
 UIViewController *LCFloatingMenuMakeSettingsDetail(NSString *section) {
     if([section isEqualToString:@"dock"]) return [FMDockSettingsController new];
-    if([section isEqualToString:@"menuLogs"]) return [[LCOrbitLogViewer alloc] initWithTweakAudit:NO];
-    if([section isEqualToString:@"tweakLogs"]) return [[LCOrbitLogViewer alloc] initWithTweakAudit:YES];
     if([section isEqualToString:@"tweaks"]) {
         return [[LCOrbitSharedTweaksViewController alloc]
-            initWithBackground:FMThemeColor(FMColorBackground) surface:FMThemeColor(FMColorSurface)
-            text:FMThemeColor(FMColorText) secondary:FMThemeColor(FMColorSecondary) accent:FMAccent()];
+            initWithBackground:UIColor.systemGroupedBackgroundColor surface:UIColor.secondarySystemGroupedBackgroundColor
+            text:UIColor.labelColor secondary:UIColor.secondaryLabelColor accent:UIColor.systemBlueColor];
     }
     FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:section];
     [FMManager shared].nativeSettingsDetail=detail;
@@ -8316,7 +8214,6 @@ NSArray<NSDictionary<NSString *, id> *> *LCFloatingMenuManagedApps(void) {
         if(!identifier.length) continue;
         NSMutableDictionary *row=[app mutableCopy];
         row[@"settingsID"]=identifier;
-        row[@"autoPiP"]=@([LCOrbitMultitask automaticPiPEnabledForGuest:app]);
         [result addObject:row];
     }
     return result;
@@ -8326,12 +8223,54 @@ UIImage *LCFloatingMenuManagedAppIcon(NSDictionary<NSString *, id> *app) {
     return FMGuestIconSized(app,40*MAX(1,UIScreen.mainScreen.scale));
 }
 
-NSError *LCFloatingMenuSetAppAutoPiP(NSDictionary<NSString *, id> *app, BOOL enabled) {
+NSInteger LCOrbitAppTopInsetMode(NSString *bundlePath) {
+    return [LCOrbitMultitask topInsetModeForBundle:bundlePath];
+}
+
+NSError *LCOrbitSetAppTopInsetMode(NSString *bundlePath, NSInteger mode) {
+    [LCOrbitMultitask setTopInsetMode:mode forBundle:bundlePath];
+    NSError *error=[LCOrbitStorage lastError];
+    if(LCOrbitAppTopInsetMode(bundlePath)==mode) return nil;
+    return error ?: [NSError errorWithDomain:@"LCOrbit.AppSettings" code:1
+        userInfo:@{NSLocalizedDescriptionKey:@"无法保存此 App 的顶部布局。"}];
+}
+
+static NSDictionary *LCOrbitAppIdentity(NSString *bundlePath, BOOL shared) {
+    return @{@"path": bundlePath,
+             @"identity": [NSString stringWithFormat:@"%@/%@", shared?@"shared":@"private",bundlePath]};
+}
+
+BOOL LCOrbitAppAutoPiPEnabled(NSString *bundlePath, BOOL shared) {
+    return [LCOrbitMultitask automaticPiPEnabledForGuest:LCOrbitAppIdentity(bundlePath,shared)];
+}
+
+NSError *LCOrbitSetAppAutoPiP(NSString *bundlePath, BOOL shared, BOOL enabled) {
     NSError *error=nil;
-    [LCOrbitMultitask setAutomaticPiPEnabled:enabled forGuest:app error:&error];
+    [LCOrbitMultitask setAutomaticPiPEnabled:enabled forGuest:LCOrbitAppIdentity(bundlePath,shared) error:&error];
     return error;
 }
 
 NSString *LCFloatingMenuHostSettingsIdentifier(void) {
     return GuestID();
+}
+
+BOOL LCOrbitUIKitDiagnosticsEnabled(void) {
+    return [LCOrbitGuestUIKitDiagnostics isEnabled];
+}
+
+void LCOrbitSetUIKitDiagnosticsEnabled(BOOL enabled) {
+    [LCOrbitGuestUIKitDiagnostics setEnabled:enabled];
+}
+
+NSData *LCOrbitReadDiagnosticLog(BOOL tweakAudit) {
+    return [LCOrbitLog dataForKind:tweakAudit?@"tweaks":@"runtime"];
+}
+
+void LCOrbitRefreshTweakAudit(void) {
+    [LCOrbitTweakAudit captureSnapshot];
+}
+
+void LCOrbitClearDiagnosticLog(BOOL tweakAudit) {
+    if(!tweakAudit) [LCOrbitGuestUIKitDiagnostics clearEvents];
+    [LCOrbitLog clearKind:tweakAudit?@"tweaks":@"runtime"];
 }

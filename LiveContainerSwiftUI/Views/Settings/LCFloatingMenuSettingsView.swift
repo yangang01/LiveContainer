@@ -50,6 +50,9 @@ struct LCFloatingMenuSettingsView: View {
                     Text("右侧").tag(false)
                 }
                 detail("侧边栏", section: "dock")
+                NavigationLink("主界面独立设置") {
+                    LCFloatingMenuHostSettingsView()
+                }
             }
 
             Section("多任务") {
@@ -81,10 +84,7 @@ struct LCFloatingMenuSettingsView: View {
                 }
             }
 
-            Section("屏幕与触感") {
-                Toggle("左横屏自适应", isOn: preference("unlockOrientation", default: true))
-                Toggle("锁定禁右横屏", isOn: preference("lockBanRightLandscape", default: true))
-                Toggle("保持屏幕常亮", isOn: preference("keepScreenAwake", default: false))
+            Section("触感") {
                 slider("触感强度", value: $hapticStrength, range: 0...1, step: 0.05) {
                     apply(LCFloatingMenuSetPreference("hapticStrength", hapticStrength))
                 } label: {
@@ -99,14 +99,10 @@ struct LCFloatingMenuSettingsView: View {
                 Toggle("显示重启按钮", isOn: preference("showRestart", default: true))
             }
 
-            Section("管理与支持") {
-                NavigationLink("应用管理") {
+            Section {
+                NavigationLink("微珠快捷列表") {
                     LCFloatingMenuAppsView()
                 }
-                detail("应用兼容性", section: "compatibility")
-                detail("共享 Tweaks", section: "tweaks")
-                detail("微珠运行日志", section: "menuLogs")
-                detail("Tweak 加载日志", section: "tweakLogs")
             }
 
             Section {
@@ -190,7 +186,7 @@ struct LCFloatingMenuSettingsView: View {
     }
 }
 
-private struct LCFloatingMenuSettingsDetail: View {
+struct LCFloatingMenuSettingsDetail: View {
     let title: String
     let section: String
     @State private var controller: UIViewController?
@@ -208,20 +204,18 @@ private struct LCFloatingMenuSettingsDetail: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                HStack {
-                    ForEach(actions, id: \.self) { item in
-                        if let menu = item.menu {
-                            LCSettingsToolbarMenu(title: item.title ?? "操作", menu: menu, enabled: item.isEnabled)
-                                .fixedSize()
-                        } else {
-                            Button(item.title ?? item.accessibilityLabel ?? "操作") {
-                                if let action = item.action {
-                                    UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
-                                }
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                ForEach(actions, id: \.self) { item in
+                    if let menu = item.menu {
+                        LCSettingsToolbarMenu(title: item.title ?? "操作", menu: menu, enabled: item.isEnabled)
+                            .fixedSize()
+                    } else {
+                        Button(item.title ?? item.accessibilityLabel ?? "操作") {
+                            if let action = item.action {
+                                UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
                             }
-                            .disabled(!item.isEnabled)
                         }
+                        .disabled(!item.isEnabled)
                     }
                 }
             }
@@ -242,7 +236,8 @@ private struct LCFloatingMenuSettingsDetail: View {
 
     private func refreshToolbar(for controller: UIViewController) {
         let item = controller.navigationItem
-        actions = (item.leftBarButtonItems ?? []) + (item.rightBarButtonItems ?? [])
+        actions = ((item.leftBarButtonItems ?? []) + (item.rightBarButtonItems ?? []))
+            .filter { $0.menu != nil || $0.action != nil }
     }
 }
 

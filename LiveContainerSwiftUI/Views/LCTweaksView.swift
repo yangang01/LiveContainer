@@ -86,6 +86,13 @@ struct LCTweakFolderView : View {
 
     var body: some View {
         List {
+            if isRoot, #available(iOS 16.0, *) {
+                Section {
+                    NavigationLink("共享模块") {
+                        LCFloatingMenuSettingsDetail(title: "共享模块", section: "tweaks")
+                    }
+                }
+            }
             Section {
                 ForEach(tweakItems, id:\.self) { tweakItem in
                     HStack {

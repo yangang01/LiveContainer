@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Host-only: signal a particular running Guest after its view is reactivated.
 + (void)notifyGuestActivatedBundle:(NSString *)bundle container:(NSString *)container;
 + (NSArray<NSDictionary *> *)events;
++ (void)clearEvents;
 @end
 
 NS_ASSUME_NONNULL_END

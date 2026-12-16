@@ -17,17 +17,13 @@ for signature in ['static BOOL PhysicalTopAvoidanceEnabled(', 'static BOOL Guest
     parts.append(source[start:end])
 (work/'compatibility.inc').write_text('\n'.join(parts[:3])+'\n@implementation LCOrbitMultitask (Compatibility)\n'+'\n'.join(parts[3:])+'\n@end\n')
 menu=(root/'LCFloatingMenu/LCFloatingMenu.m').read_text()
-start=menu.index('- (void)compatibilityPage:(UIStackView *)stack {')
-page=menu[start:menu.index('\n}',start)+2]
-assert 'InstalledApps()' in page and 'iconViewForApp:app' in page and 'app[@"title"]' in page
-assert 'app[@"path"]' in page and 'app[@"bundle"]' not in page, 'Scene bundleId is the relative install path'
-inventory=page[page.index('NSArray<NSDictionary *> *apps=InstalledApps();'):]
-for gate in ['activeWindow', 'isManagingWindows', 'isEnabled', 'visibleApps', 'launchable', 'hidden', 'locked']:
-    assert gate not in inventory, 'Compatibility inventory must not be gated by '+gate
-assert 'topInsetModeForBundle:' in page and 'guestTopInsetModeChanged:' in page
-assert '@"应用兼容性"' in menu and '@selector(openCompatibility)' in menu
-assert '@"compatibility":@"应用兼容性"' in menu
-assert '当前 App 顶部布局' not in menu
+app=(root/'LiveContainerSwiftUI/Views/AppList/AppSettings/LCAppSettingsView.swift').read_text()
+assert 'let bundlePath = appInfo.relativeBundlePath' in app, 'Compatibility must use the relative install path'
+assert 'Picker("顶部布局"' in app
+assert 'LCOrbitSetAppTopInsetMode(bundlePath, mode)' in app
+assert 'LCOrbitSetAppAutoPiP(bundlePath, shared, enabled)' in app
+assert 'topInsetModeForBundle:bundlePath' in menu and 'setTopInsetMode:mode forBundle:bundlePath' in menu
+assert 'compatibilityPage:' not in menu
 print('Compatibility settings source contracts: passed')
 EXTRACT
 xcrun --sdk macosx clang -fobjc-arc -Wall -Wextra -Werror -Wno-unused-parameter -framework Foundation \
