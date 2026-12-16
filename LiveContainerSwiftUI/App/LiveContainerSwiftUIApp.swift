@@ -5,12 +5,16 @@
 //  Created by s s on 2025/5/16.
 //
 import SwiftUI
+import Darwin
 
 @main
 struct LiveContainerSwiftUIApp : SwiftUI.App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
+        if #available(iOS 16.0, *) {
+            dlopen("@rpath/LCFloatingMenu.dylib", RTLD_NOW)
+        }
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
         var tempArm32EmuApps: [LCAppModel] = []

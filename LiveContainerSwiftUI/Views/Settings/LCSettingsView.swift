@@ -55,7 +55,6 @@ struct LCSettingsView: View {
     @AppStorage("LCDefaultOverwriteInstall", store: LCUtils.appGroupUserDefault) var defaultOverwriteInstall = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
-    @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
     @AppStorage(LCIconAppearanceMode.legacyStorageKey, store: LCUtils.appGroupUserDefault) var legacyDarkModeIcon = false
     @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) var homeBackgroundLightFile: String = ""
@@ -136,16 +135,31 @@ struct LCSettingsView: View {
                             Text("lc.settings.tabBarMinimize".loc)
                         }
                     }
-                    NavigationLink {
-                        LCFloatingReturnSettingsView()
-                    } label: {
-                        categoryRow(
-                            title: "lc.floatingReturn.title".loc,
-                            summary: floatingReturnEnabled
-                                ? "lc.floatingReturn.on".loc
-                                : "lc.floatingReturn.off".loc
+                    Button {
+                        let reply = NSMutableDictionary()
+                        NotificationCenter.default.post(
+                            name: Notification.Name("LCOrbitOpenHostSettings"),
+                            object: nil,
+                            userInfo: ["reply": reply]
                         )
+                        if (reply["handled"] as? Bool) != true {
+                            errorInfo = "LCOrbit floating bead plugin is not loaded."
+                            errorShow = true
+                        }
+                    } label: {
+                        HStack {
+                            categoryRow(
+                                title: "微珠插件 (LCOrbit)",
+                                summary: "悬浮菜单 / 多任务 / 快捷切换"
+                            )
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
 
                 } header: {
                     Text("lc.settings.interface".loc)
