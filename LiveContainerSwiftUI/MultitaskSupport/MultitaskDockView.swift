@@ -805,8 +805,8 @@ class AppInfoProvider {
     
     // MARK: - Multitask Mode Check
     private func isDockEnabled() -> Bool {
-        let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
-        return multitaskMode == .virtualWindow
+        // Microbead (LCOrbit) owns multitasking navigation; keep the native sidebar disabled.
+        return false
     }
 }
 

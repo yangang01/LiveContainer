@@ -199,6 +199,12 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         [defaults setBool:NO forKey:EnabledKey];
         NSError *writeError=[LCOrbitStorage lastError];
         if(writeError) { if(error) *error=writeError;return NO; }
+        SEL closeSel=NSSelectorFromString(@"closeWindow");
+        for(id window in [[self windows] copy]) {
+            if([window respondsToSelector:closeSel]) {
+                ((void(*)(id,SEL))objc_msgSend)(window,closeSel);
+            }
+        }
         // Restore window presentation without changing user-owned LC preferences.
         if([self respondsToSelector:@selector(refreshPresentation)]) [self refreshPresentation];
     }
