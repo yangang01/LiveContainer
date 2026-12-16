@@ -11,6 +11,7 @@
 #import "PiPManager.h"
 #import "Localization.h"
 #import "LCSharedUtils.h"
+#import "../../LCOrbit/SDK/LCOrbitBuiltIn.h"
 #import "utils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
 
@@ -27,6 +28,7 @@
 @property(nonatomic) NSString *sceneID;
 @property(nonatomic) NSExtension* extension;
 @property(nonatomic) bool isAppTerminationCleanUpCalled;
+@property(nonatomic) UIButton *returnBead;
 @end
 
 @implementation AppSceneViewController
@@ -220,6 +222,7 @@
         [self.contentView addSubview:self.presenter.presentationView];
     }
     [self.view addSubview:_contentView];
+    [self installReturnBead];
     
     // If we have a staging URL scheme, pass it now
     NSString *launchUrl = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
@@ -236,6 +239,29 @@
     self.contentView.layer.position = CGPointMake(0, 0);
     
     [self.view.window.windowScene _registerSettingsDiffActionArray:@[self] forKey:self.sceneID];
+}
+
+- (void)installReturnBead {
+    if (self.returnBead || self.isAppTerminationCleanUpCalled) return;
+    UIButton *bead = LCFloatingMenuCreateReturnBead();
+    self.returnBead = bead;
+    bead.translatesAutoresizingMaskIntoConstraints = NO;
+    [bead addTarget:self action:@selector(returnToContainer) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:bead];
+    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [bead.widthAnchor constraintEqualToConstant:44],
+        [bead.heightAnchor constraintEqualToConstant:44],
+        [bead.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
+        [bead.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-8],
+    ]];
+}
+
+- (void)returnToContainer {
+    id<AppSceneViewControllerDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(appSceneVCRequestsReturnHome:)]) {
+        [delegate appSceneVCRequestsReturnHome:self];
+    }
 }
 
 - (void)terminate {
@@ -344,6 +370,8 @@
     }
     _isAppTerminationCleanUpCalled = true;
     dispatch_async(dispatch_get_main_queue(), ^{
+        [self.returnBead removeFromSuperview];
+        self.returnBead = nil;
         if(self.sceneID) {
             [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
         }

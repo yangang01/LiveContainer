@@ -49,13 +49,20 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     let dataUUID: String
     let initSize: CGSize
     let onAppInitialize: (Int32, Error?) -> Void
+    let onReturnHome: () -> Void
     
     class Coordinator: NSObject, AppSceneViewControllerDelegate {
         let onExit: () -> Void
         let onAppInitialize: (Int32, Error?) -> Void
-        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void) {
+        var onReturnHome: () -> Void
+        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void, onReturnHome: @escaping () -> Void) {
             self.onAppInitialize = onAppInitialize
             self.onExit = onExit
+            self.onReturnHome = onReturnHome
+        }
+
+        func appSceneVCRequestsReturnHome(_ vc: AppSceneViewController!) {
+            onReturnHome()
         }
         
         func appSceneVCAppDidExit(_: AppSceneViewController!) {
@@ -102,14 +109,15 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(onAppInitialize: onAppInitialize, onExit: {
             show = false
-        })
+        }, onReturnHome: onReturnHome)
     }
     
     func makeUIViewController(context: Context) -> UIViewController {
         return AppSceneViewController(bundleId: bundleId, dataUUID: dataUUID, delegate: context.coordinator)
     }
     
-    func updateUIViewController(_ vc: UIViewController, context _: Context) {
+    func updateUIViewController(_ vc: UIViewController, context: Context) {
+        context.coordinator.onReturnHome = onReturnHome
         if let vc = vc as? AppSceneViewController {
             if !show {
                 vc.terminate()
@@ -152,6 +160,14 @@ struct MultitaskAppWindow: View {
                         }
                         DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
                         DataManager.shared.model.pidCallback = nil
+                    }
+                }, onReturnHome: {
+                    if let session = DataManager.shared.model.mainWindowSession {
+                        UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { error in
+                            NSLog("[LC] Could not activate the main window: %@", error.localizedDescription)
+                        }
+                    } else {
+                        openWindow(id: "Main")
                     }
                 })
                 .background(.black)

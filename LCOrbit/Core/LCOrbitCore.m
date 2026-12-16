@@ -4,6 +4,7 @@
 #import "LCOrbitEventBus.h"
 #import "LCOrbitStorage.h"
 #import "LCOrbitGuestUIKitDiagnostics.h"
+#import "../SDK/LCOrbitBuiltIn.h"
 #import <objc/message.h>
 
 @implementation LCOrbitContext
@@ -133,11 +134,7 @@
 @end
 
 extern void LCFloatingMenuRegisterWithOrbit(LCOrbitCore *core);
-__attribute__((constructor)) static void LCOrbitEntry(void) {
-    // Shared global tweaks can load this image into a LiveProcess even though
-    // the switcher belongs exclusively to the host. LiveProcess has separate
-    // defaults, so do not depend on a host preference being present here.
-    // Classic single-task Guests are not LiveProcess and still bootstrap.
+void LCOrbitStartBuiltIn(void) {
     Class diagnostics=NSClassFromString(@"LCOrbitGuestUIKitDiagnostics");
     SEL start=NSSelectorFromString(@"startInLiveProcess");
     if(diagnostics && [diagnostics respondsToSelector:start])
@@ -146,6 +143,9 @@ __attribute__((constructor)) static void LCOrbitEntry(void) {
     if([NSUserDefaults respondsToSelector:process] &&
        ((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,process)) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        static BOOL started;
+        if(started) return;
+        started=YES;
         LCOrbitCore *core=[LCOrbitCore sharedCore];
         if([LCOrbitHost isHostUI])
             [LCOrbitGuestUIKitDiagnostics synchronizeUIKitModesToGuests];

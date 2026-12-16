@@ -1,6 +1,6 @@
 # LCOrbit: modular LiveContainer Guest runtime
 
-Stage 1 refactors the standalone `LCFloatingMenu.dylib` into a module plus a shared runtime without changing the user-facing tweak installation/signing workflow. The injected LC host can now optionally use LC's existing LiveProcess backend for fullscreen multitasking. This runtime does not extend SpringBoard or create system-level Live Activities.
+LCOrbit is compiled into `LiveContainerShared`. LiveContainer explicitly starts the module in the host and classic Guest, and hosts the return bead for LiveProcess guests. This runtime does not extend SpringBoard or create system-level Live Activities.
 
 ## Layout
 
@@ -13,7 +13,7 @@ Stage 1 refactors the standalone `LCFloatingMenu.dylib` into a module plus a sha
 - `Core/LCOrbitStorage.*`: schema-versioned JSON preferences with legacy key migration, last-good recovery and process locks.
 - `Core/LCOrbitLog.*`: structured bounded runtime/audit JSON logs and legacy history import.
 - `Core/LCOrbitAutomaticPiP.m`: foreground preparation for per-App opt-in system PiP, with checked runtime interfaces and LC delegate-based content migration/restoration.
-- `Build/build.sh`: build a sign-ready arm64 dylib compatible with existing LC tweak installation.
+- `Build/build.sh`: build and check the arm64 LiveContainerShared framework.
 - `Tests/verify.sh`: static smoke checks for target platform, architecture, symbols and legacy launch/pref paths.
 
 ## First-party module checklist
@@ -33,7 +33,7 @@ Stage 1 refactors the standalone `LCFloatingMenu.dylib` into a module plus a sha
 - EventBus is in-process and cannot directly communicate with another Guest.
 - Module enable state is persisted under `LCOrbit.module.<ID>.enabled`. Some injected behaviors require a Guest restart to fully unload.
 - In Stage 1 modules are **compiled together**. Runtime download/install of third-party modules, isolation/sandboxing and a module-center GUI do not exist yet.
-- Successful compilation does not verify actual device UI behavior. Test signing, orientation, foreground transitions and failure recovery on-device before replacing a known-good dylib.
+- Successful compilation does not verify actual device UI behavior. Test signing, orientation, foreground transitions and failure recovery on-device before replacing a known-good IPA.
 
 ## Adaptive task switching
 
@@ -48,7 +48,7 @@ Reference: [Apple App Switcher](https://support.apple.com/guide/iphone/iph1a1f98
 
 Opening uses the existing inventory immediately and refreshes it off the UI thread. A scoped preference snapshot is shared with Core status queries only for the current event; writes remain validated, file-locked and fresh. The real 50-row status regression reduced 1,100 physical configuration loads to one. This removes a measured pre-animation workload, while device animation timing still requires on-device validation.
 
-Build the plugin with `sh LCOrbit/Build/build.sh`. Check the host with `xcodebuild -project LiveContainer.xcodeproj -scheme LiveContainerSwiftUI -configuration Debug -sdk iphoneos CODE_SIGNING_ALLOWED=NO build`; unsigned build success does not establish device signing or installation.
+Build the shared framework with `sh LCOrbit/Build/build.sh`. Check the host with `xcodebuild -project LiveContainer.xcodeproj -scheme LiveContainerSwiftUI -configuration Debug -sdk iphoneos CODE_SIGNING_ALLOWED=NO build`; unsigned build success does not establish device signing or installation.
 
 Run `python3 LCOrbit/Tests/run-task-switcher-uikit-tests.py` for the UIKit overview fixture and `python3 LCOrbit/Tests/run-drawer-uikit-tests.py` for the existing drawer, including both adaptive entries. The fixture verifies live-view identity, transparent input layering and restoration using synthetic App content. `portrait-screen.png` is the simulator's whole-screen compositor output; fixture App content is synthetic. Real LiveProcess remote-surface rendering, iPad system-switcher snapshots and signed-device lifecycle behavior still need physical-device validation.
 

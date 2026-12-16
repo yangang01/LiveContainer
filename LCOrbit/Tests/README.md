@@ -1,6 +1,6 @@
 # LCOrbit regression checks
 
-`sh LCOrbit/Build/build.sh <output.dylib>` runs the behavioral suites before compiling, then verifies the arm64 iOS artifact. A failed test aborts the build. GitHub workflows may remain disabled; these checks run locally on macOS.
+`sh LCOrbit/Build/build.sh [output-directory]` builds and verifies the arm64 LiveContainerShared framework. The behavioral suites below run separately on macOS.
 
 ## Behavior contract
 
@@ -36,7 +36,7 @@
 - `sh LCOrbit/Tests/run-multitask-scene-tests.sh`: executes production geometry enforcement against normal, delayed, invalid and rotated settings. Also runs LC's actual `hook_FBScene_performUpdateWithoutActivation` implementation to check that remote safe-area corrections happen after LC's derived insets, while unrelated scenes retain native behavior. Extracts LC’s actual initial settings/client blocks and both scene-parameter call paths, verifying full geometry at first configure/create consumption, scope restoration, exception unwinding and disabled/unmanaged pass-through.
 - `sh LCOrbit/Tests/run-multitask-menu-tests.sh`: executes production Dock routing hooks. Bead mode forwards LC menu commands to the plugin; system mode preserves the three native entry points. The core suite separately verifies the host-only event bridge. Executes task view reordering and minimize hooks to verify current identity, task visibility and geometry when LC’s Swift Dock bypasses the bead activation path.
 - `sh LCOrbit/Tests/run-host-settings-tests.sh`: executes the production settings-navbar recognition, entry update and opening methods. Verifies one entry, preserved native buttons, erased hosting roots with UIKit tab containment, title/context exclusions, absent roots and presentation in the tapped window when another scene is foreground. UIKit's actual modal rendering, SwiftUI navigation internals and physical-device recovery with module disabled remain device checks.
-- `sh LCOrbit/Tests/verify.sh <output.dylib>`: binary and static smoke checks. These supplement the behavioral tests; they do not replace them.
+- `sh LCOrbit/Tests/verify.sh <LiveContainerShared-binary>`: binary and static smoke checks. These supplement the behavioral tests; they do not replace them.
 
 The favorite suite can test an earlier checkout without changing the working tree:
 

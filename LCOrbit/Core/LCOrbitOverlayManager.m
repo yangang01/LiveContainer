@@ -1,4 +1,5 @@
 #import "LCOrbitOverlayManager.h"
+#import "LCOrbitHost.h"
 #import <math.h>
 
 // Transparent regions must not steal interaction from the active Guest.
@@ -72,7 +73,7 @@
         LCOrbitPassThroughWindow *window=[[LCOrbitPassThroughWindow alloc] initWithWindowScene:scene];
         window.frame=frame;
         window.backgroundColor=UIColor.clearColor;
-        window.windowLevel=UIWindowLevelNormal+75;
+        window.windowLevel=[LCOrbitHost guestInfo] ? UIWindowLevelAlert-1 : UIWindowLevelNormal+75;
         LCOrbitOverlayViewController *vc=[LCOrbitOverlayViewController new];
         vc.manager=self;
         vc.view.backgroundColor=UIColor.clearColor;

@@ -5,11 +5,8 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-// Standalone plugin recovery path. No SwiftUI private hooks, no floating window,
-// no dependency on the FloatingMenu module's enabled state.
-static NSString *const NativeRowRequest=@"LCOrbitOpenHostSettings";
-static void (^OpenPluginSettings)(UIWindowScene *);
-static id SettingsObserver;
+// Recovery gestures remain available even if the floating menu is disabled.
+static void (^OpenSettings)(UIWindowScene *);
 static NSMutableArray *LifecycleObservers;
 static LCOrbitHostSettings *GestureTarget;
 static char DataManagementPressKey,TwoFingerPressKey;
@@ -67,19 +64,8 @@ static BOOL HasDataManagementAtPoint(UIView *view,UIWindow *window,CGPoint point
 @implementation LCOrbitHostSettings
 + (void)installWithOpenSettings:(void (^)(UIWindowScene *))openSettings {
     if(!NSThread.isMainThread || ![LCOrbitHost isHostUI]) return;
-    OpenPluginSettings=[openSettings copy];
+    OpenSettings=[openSettings copy];
     if(!GestureTarget) GestureTarget=[self new];
-    if(!SettingsObserver) {
-        SettingsObserver=[NSNotificationCenter.defaultCenter addObserverForName:NativeRowRequest
-            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                if(![LCOrbitHost isHostUI] || !OpenPluginSettings) return;
-                UIWindowScene *scene=[LCOrbitHost activeScene];
-                NSMutableDictionary *reply=note.userInfo[@"reply"];
-                if(!scene || ![reply isKindOfClass:NSMutableDictionary.class]) return;
-                reply[@"handled"]=@YES;
-                OpenPluginSettings(scene);
-            }];
-    }
     if(!LifecycleObservers) {
         LifecycleObservers=[NSMutableArray array];
         for(NSString *name in @[UIApplicationDidBecomeActiveNotification,
@@ -139,12 +125,12 @@ static BOOL HasDataManagementAtPoint(UIView *view,UIWindow *window,CGPoint point
 - (void)openFromLongPress:(UILongPressGestureRecognizer *)gesture {
     if(gesture.state!=UIGestureRecognizerStateBegan) return;
     if(!HostGestureAllowed([LCOrbitHost isHostUI],[LCOrbitHost activeScene]!=nil,
-                            [LCOrbitMultitask activeWindow]!=nil) || !OpenPluginSettings) return;
+                            [LCOrbitMultitask activeWindow]!=nil) || !OpenSettings) return;
     UIWindow *window=(UIWindow *)gesture.view;
     if(![window isKindOfClass:UIWindow.class]) return;
     UIWindowScene *scene=window.windowScene;
     if(!scene || scene!=[LCOrbitHost activeScene]) return;
     [LCOrbitLog appendEvent:@"recovery-settings-opened" details:nil kind:@"runtime"];
-    OpenPluginSettings(scene);
+    OpenSettings(scene);
 }
 @end

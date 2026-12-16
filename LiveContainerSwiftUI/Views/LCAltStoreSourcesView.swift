@@ -657,6 +657,7 @@ struct LCSourcesView: View {
     @State private var expandedSources: Set<URL> = []
     @State private var selectedAppDetail: SourceAppDetailSelection?
     @State private var isManagingSources = false
+    @Environment(\.lcHomeWallpaper) private var wallpaper
     
     @EnvironmentObject private var sharedModel : SharedModel
     
@@ -724,6 +725,7 @@ struct LCSourcesView: View {
                     groupedList
                 }
             }
+            .homeWallpaper(wallpaper)
             // Automatic drawer placement inside the navigation view so the
             // search bar hides again when scrolling up (the previous
             // .always placement pinned it open).
@@ -892,6 +894,7 @@ struct LCSourcesView: View {
             }
         }
         .listStyle(.plain)
+        .revealHomeWallpaper(wallpaper)
         .softTopScrollEdge()
     }
 

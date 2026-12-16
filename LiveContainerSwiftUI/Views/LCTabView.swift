@@ -19,6 +19,20 @@ struct LCTabView: View {
     @Environment(\.scenePhase) var scenePhase
     @StateObject var downloadHelper = DownloadHelper()
     @AppStorage(LCTabBarSettings.minimizeOnScrollStorageKey) private var tabBarMinimizeOnScroll = false
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) private var wallpaperLightFile = ""
+    @AppStorage(LCHomeBackgroundAppearance.dark.storageKey, store: LCUtils.appGroupUserDefault) private var wallpaperDarkFile = ""
+    @AppStorage(LCHomeBackgroundStore.blurStorageKey, store: LCUtils.appGroupUserDefault) private var wallpaperBlur: Double = 0
+    @AppStorage(LCHomeBackgroundStore.dimStorageKey, store: LCUtils.appGroupUserDefault) private var wallpaperDim: Double = 0
+
+    private var homeWallpaper: LCHomeWallpaper {
+        let fileName = colorScheme == .dark ? wallpaperDarkFile : wallpaperLightFile
+        return LCHomeWallpaper(
+            image: LCHomeBackgroundStore.loadImage(fileName: fileName),
+            blur: wallpaperBlur,
+            dim: wallpaperDim
+        )
+    }
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
@@ -50,6 +64,17 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
+        .onAppear {
+            LCSharedUtils.setFloatingMenuAllowedOnHostTab(sharedModel.selectedTab == .apps)
+        }
+        .onChange(of: sharedModel.selectedTab) { tab in
+            LCSharedUtils.setFloatingMenuAllowedOnHostTab(tab == .apps)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCOpenFloatingMenuSettings"))) { _ in
+            sharedModel.selectedTab = .settings
+            sharedModel.showFloatingMenuSettings = true
+        }
+        .environment(\.lcHomeWallpaper, homeWallpaper)
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
@@ -107,6 +132,7 @@ struct LCTabView: View {
             if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
                 if shouldToggleMainWindowOpen {
                     DataManager.shared.model.mainWindowOpened = false
+                    DataManager.shared.model.mainWindowSession = nil
                 }
             }
         }
@@ -153,6 +179,7 @@ struct LCTabView: View {
             }
         } else {
             shouldToggleMainWindowOpen = true
+            DataManager.shared.model.mainWindowSession = sceneDelegate.window?.windowScene?.session
         }
         DataManager.shared.model.mainWindowOpened = true
     }

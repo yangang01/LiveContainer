@@ -7,7 +7,7 @@ assert 'minimumPressDuration=' in s
 assert 'IsDataManagementTitle' in s, 'Data Management row must be a recognized anchor'
 assert 'shouldReceiveTouch:(UITouch *)touch' in s, 'Row gesture must be restricted to Data Management'
 assert 'UIWindowDidBecomeVisibleNotification' in s and 'UISceneDidActivateNotification' in s
-assert 'OpenPluginSettings(scene)' in s, 'Must open actual existing settings'
+assert 'OpenSettings(scene)' in s, 'Must open actual existing settings'
 assert 'LCOrbitHost isHostUI' in s, 'Must be limited to host'
 assert 'class_replaceMethod(UINavigationBar.class' not in s, 'No SwiftUI navigation hooks'
 assert 'initWithWindowScene:' not in s, 'No overlay windows'

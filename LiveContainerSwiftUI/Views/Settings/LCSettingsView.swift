@@ -33,6 +33,7 @@ enum JITEnablerType : Int, CaseIterable, Identifiable {
 }
 
 struct LCSettingsView: View {
+    @Environment(\.lcHomeWallpaper) private var wallpaper
     @State var errorShow = false
     @State var errorInfo = ""
     @State var successShow = false
@@ -135,31 +136,16 @@ struct LCSettingsView: View {
                             Text("lc.settings.tabBarMinimize".loc)
                         }
                     }
-                    Button {
-                        let reply = NSMutableDictionary()
-                        NotificationCenter.default.post(
-                            name: Notification.Name("LCOrbitOpenHostSettings"),
-                            object: nil,
-                            userInfo: ["reply": reply]
-                        )
-                        if (reply["handled"] as? Bool) != true {
-                            errorInfo = "LCOrbit floating bead plugin is not loaded."
-                            errorShow = true
-                        }
-                    } label: {
-                        HStack {
+                    if #available(iOS 16.0, *) {
+                        NavigationLink(isActive: $sharedModel.showFloatingMenuSettings) {
+                            LCFloatingMenuSettingsView()
+                        } label: {
                             categoryRow(
-                                title: "微珠插件 (LCOrbit)",
+                                title: "微珠设置",
                                 summary: "悬浮菜单 / 多任务 / 快捷切换"
                             )
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
                         }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
 
                 } header: {
                     Text("lc.settings.interface".loc)
@@ -296,7 +282,8 @@ struct LCSettingsView: View {
                         }
                 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .background(Color(UIColor.systemGroupedBackground))
+                    .background(wallpaper.isVisible ? Color.clear : Color(UIColor.systemGroupedBackground))
+                    .listRowBackground(wallpaper.isVisible ? Color.clear : Color(UIColor.systemGroupedBackground))
                     .listRowInsets(EdgeInsets())
 
                 if sharedModel.developerMode {
@@ -357,6 +344,8 @@ struct LCSettingsView: View {
                     }
                 }
             }
+            .revealHomeWallpaper(wallpaper)
+            .homeWallpaper(wallpaper)
             .softTopScrollEdge()
             .navigationBarTitle("lc.tabView.settings".loc)
             .alert("lc.common.error".loc, isPresented: $errorShow){

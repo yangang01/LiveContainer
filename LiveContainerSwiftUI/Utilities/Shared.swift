@@ -85,6 +85,7 @@ struct PendingInstall: Equatable {
 
 class SharedModel: ObservableObject {
     @Published var selectedTab: LCTabIdentifier = .apps
+    @Published var showFloatingMenuSettings = false
     @Published var deepLink: URL?
     @Published var pendingInstall: PendingInstall?
     
@@ -118,6 +119,7 @@ class SharedModel: ObservableObject {
     }()
     
     var mainWindowOpened = false
+    var mainWindowSession: UISceneSession?
     
     public static let keychainAccessGroupCount = 128
     

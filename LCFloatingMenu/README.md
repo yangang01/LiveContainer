@@ -1,9 +1,8 @@
 # LCFloatingMenu for LiveContainer + SideStore
 
-> Orbit Stage 1 now bundles the existing FloatingMenu module with a modular Core into the same standalone dylib. Existing `LCFloatingMenu.*` preferences and installation steps are preserved.
+LCFloatingMenu is built into `LiveContainerShared` in this fork. LiveContainer starts it directly on iOS 16 or later. Open **设置 → 微珠设置** for the native settings page. The host bead appears on the **APP** tab, and Guests retain their return controls. Existing `LCFloatingMenu.*` preferences are preserved.
 
-
-Standalone iOS 16+ arm64 tweak for classic single-task Guests and the opted-in LC host UI. Host injection also supports the optional fullscreen multitask switcher described below. Maintained on `lcss-original`.
+Some later sections document the upstream implementation and its history.
 
 ## Features
 - A slim draggable frosted-glass side-notch tab, soft highlight and drawer animations.
@@ -34,18 +33,9 @@ Standalone iOS 16+ arm64 tweak for classic single-task Guests and the opted-in L
 
 任务变化会同步更新顶部快捷入口与列表；收藏管理中的「未显示的收藏」允许移除旧 App 记录，不会根据不完整扫描自动删除配置。同步插件后启动 App 的请求绑定原场景、模块和多任务模式，状态变化后取消，不会静默改为经典启动。
 
-## Download
-- GitHub Actions: `Build LCFloatingMenu dylib` -> artifact `LCFloatingMenu-dylib`.
-- No dedicated FloatingMenu Release is published. Use the workflow artifact or locally compiled `dist/LCFloatingMenu.dylib`.
-- In-app update checking compares the embedded build commit against the public `lcss-original` branch; it detects source updates, not downloadable binaries.
+## Build and installation
 
-## Install
-1. In LC+SS -> Tweaks create a tweak folder named `LCFloatingMenu`.
-2. Import `LCFloatingMenu.dylib` and use LC's Sign All Tweaks action.
-3. In the desired Guest's settings select the `LCFloatingMenu` tweak folder.
-4. Ensure that guest does not have the TweakLoader disabled; launch it in classic fullscreen mode.
-5. Tap the orb for app switching; open Settings inside the panel for DIY controls.
-6. Open 微珠设置 -> **诊断与日志** -> **微珠运行日志** or **Tweak 加载日志** to view, refresh, export, or clear the two separate log files.
+Build the LiveContainer scheme and install its IPA. No separate FloatingMenu installation or update is needed. The tweak loader skips old copies named `LCFloatingMenu.dylib`.
 
 ## Two independent, in-app log viewers
 
@@ -220,7 +210,7 @@ JSON 仅存放插件自身配置，不包含 LC 证书、系统多任务偏好�
 
 ## LCOrbit modular runtime (Stage 1)
 
-`LCFloatingMenu.dylib` is the existing distribution artifact, now compiled from the `LCOrbit/Core` framework and the FloatingMenu module. The original Guest switching and appearance logic is retained behind the module interface. Orbit is an **in-Guest runtime** and cannot display above SpringBoard or create a system-level Dynamic Island.
+The `LiveContainerShared` target compiles `LCOrbit/Core` and the FloatingMenu module together. The original Guest switching and appearance logic is retained behind the module interface. Orbit is an **in-Guest runtime** and cannot display above SpringBoard or create a system-level Dynamic Island.
 
 - `LCOrbitCore`: module registration, lifecycle notifications, and namespaced enabled flags.
 - `LCOrbitHost`: LC/LC+SS selector adapter with supported-Guest checks.
@@ -232,10 +222,10 @@ JSON 仅存放插件自身配置，不包含 LC 证书、系统多任务偏好�
 Local build (requires Xcode and the iPhoneOS SDK):
 
 ```sh
-LCOrbit/Build/build.sh dist/LCFloatingMenu.dylib
+sh LCOrbit/Build/build.sh
 ```
 
-**Future extension points:** implement `<LCOrbitModule>`, add its source to `Build/build.sh`, and register at Core bootstrap. A separate DynamicIsland module, signed binary add-ons, a module center, and real-device behavior testing are future work. Disabling the only currently installed FloatingMenu module is intentionally not exposed in the UI until the future module center is available. A third-party dylib is not sandboxed from the Guest, so untrusted modules should not be loaded.
+**Future extension points:** implement `<LCOrbitModule>`, add its source to the `LiveContainerShared` target, and register at Core bootstrap. A separate DynamicIsland module, signed binary add-ons, a module center, and real-device behavior testing are future work. Disabling the only currently installed FloatingMenu module is intentionally not exposed in the UI until the future module center is available. A third-party dylib is not sandboxed from the Guest, so untrusted modules should not be loaded.
 
 ## Orbit Stage 1 review fixes
 

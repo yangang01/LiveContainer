@@ -25,6 +25,7 @@ struct LCTweakItem : Hashable {
 }
 
 struct LCTweakFolderView : View {
+    @Environment(\.lcHomeWallpaper) private var wallpaper
     @State var baseUrl : URL
     @State var tweakItems : [LCTweakItem]
     private var isRoot : Bool
@@ -156,6 +157,8 @@ struct LCTweakFolderView : View {
                 }
             }
         }
+        .revealHomeWallpaper(isRoot ? wallpaper : LCHomeWallpaper())
+        .homeWallpaper(isRoot ? wallpaper : LCHomeWallpaper())
         .softTopScrollEdge()
         .navigationTitle(isRoot ? "lc.tabView.tweaks".loc : baseUrl.lastPathComponent)
         .toolbar {

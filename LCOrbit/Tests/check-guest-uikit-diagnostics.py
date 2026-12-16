@@ -13,11 +13,11 @@ diag = diag_file.read_text() if diag_file.exists() else ""
 header = header_file.read_text() if header_file.exists() else ""
 logger = (root / "LCOrbit/Core/LCOrbitLog.m").read_text()
 menu = (root / "LCFloatingMenu/LCFloatingMenu.m").read_text()
-build = (root / "LCOrbit/Build/build.sh").read_text()
+build = (root / "LiveContainer.xcodeproj/project.pbxproj").read_text()
 ui = (root / "LCOrbit/Core/LCOrbitMultitaskUI.m").read_text()
 
 checks = {
-    "LiveProcess constructor starts diagnostics before returning":
+    "LiveProcess bootstrap starts diagnostics before returning":
         'NSClassFromString(@"LCOrbitGuestUIKitDiagnostics")' in core and
         core.index('NSSelectorFromString(@"startInLiveProcess")') <
         core.index("if([NSUserDefaults respondsToSelector:process]"),
@@ -106,7 +106,7 @@ checks = {
         "guestUIKitDiagnosticsChanged:" in menu and
         "[LCOrbitGuestUIKitDiagnostics isEnabled]" in menu,
     "compiled for iOS arm64":
-        "$ROOT/LCOrbit/Core/LCOrbitGuestUIKitDiagnostics.m" in build,
+        "LCOrbit/Core/LCOrbitGuestUIKitDiagnostics.m" in build,
     "public header exists":
         "@interface LCOrbitGuestUIKitDiagnostics" in header,
 }

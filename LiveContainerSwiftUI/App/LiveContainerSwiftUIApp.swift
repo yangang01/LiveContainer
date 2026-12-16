@@ -5,7 +5,6 @@
 //  Created by s s on 2025/5/16.
 //
 import SwiftUI
-import Darwin
 
 @main
 struct LiveContainerSwiftUIApp : SwiftUI.App {
@@ -13,7 +12,7 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     
     init() {
         if #available(iOS 16.0, *) {
-            dlopen("@rpath/LCFloatingMenu.dylib", RTLD_NOW)
+            LCOrbitStartBuiltIn()
         }
         let fm = FileManager()
         var tempApps: [LCAppModel] = []

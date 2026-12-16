@@ -210,11 +210,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @LCDarkModeIcon private var darkModeIcon: Bool = false
 
-    @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) private var homeBackgroundLightFile: String = ""
-    @AppStorage(LCHomeBackgroundAppearance.dark.storageKey, store: LCUtils.appGroupUserDefault) private var homeBackgroundDarkFile: String = ""
-    @AppStorage(LCHomeBackgroundStore.blurStorageKey, store: LCUtils.appGroupUserDefault) private var homeBackgroundBlur: Double = 0
-    @AppStorage(LCHomeBackgroundStore.dimStorageKey, store: LCUtils.appGroupUserDefault) private var homeBackgroundDim: Double = 0
+    @Environment(\.lcHomeWallpaper) private var wallpaper
 
     // uninstall confirmation (two stages, same as the old banner flow)
     @State private var uninstallTarget: LCAppModel?
@@ -269,16 +265,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         SharedModel.isPhone ? 60 : 76
     }
 
-    private var homeBackgroundFileName: String {
-        colorScheme == .dark ? homeBackgroundDarkFile : homeBackgroundLightFile
-    }
-
-    private var hasCustomBackground: Bool {
-        guard let url = LCHomeBackgroundStore.fileURL(fileName: homeBackgroundFileName) else {
-            return false
-        }
-        return FileManager.default.fileExists(atPath: url.path)
-    }
+    private var hasCustomBackground: Bool { wallpaper.isVisible }
 
     private func makeSlots(_ slots: [LCAppModel?]) -> [LCAppGridSlot] {
         slots.enumerated().map { index, app in
@@ -730,13 +717,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     var body: some View {
         NavigationView {
-            ZStack {
-                LCHomeBackgroundView(
-                    fileName: homeBackgroundFileName,
-                    blur: homeBackgroundBlur,
-                    dim: homeBackgroundDim
-                )
-
             // ScrollViewReader only exists so a new install
             // placeholder can be scrolled into view.
             ScrollViewReader { scrollProxy in
@@ -887,7 +867,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 text: $searchContext.query,
                 placement: .navigationBarDrawer(displayMode: .automatic)
             )
-            .homeNavigationBarMaterial(hasCustomBackground)
+            .homeWallpaper(wallpaper)
             .coordinateSpace(name: "scroll")
             .onAppear {
                 if !didAppear {
@@ -1013,7 +993,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
             } // ScrollViewReader
-            } // ZStack
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .alert("lc.common.error".loc, isPresented: $errorShow){

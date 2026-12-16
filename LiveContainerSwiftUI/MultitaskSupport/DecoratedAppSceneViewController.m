@@ -248,6 +248,10 @@
     }
 }
 
+- (void)appSceneVCRequestsReturnHome:(AppSceneViewController *)vc {
+    [MultitaskDockManager.shared minimizeAllWindowsExcept:nil];
+}
+
 - (void)minimizeWindow {
     if (self.view.hidden) return;
     [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:^{
