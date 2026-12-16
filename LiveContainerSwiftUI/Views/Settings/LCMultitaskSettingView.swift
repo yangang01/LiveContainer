@@ -95,7 +95,19 @@ struct LCMultitaskSettingView: View {
         }
         .navigationTitle("lc.appBanner.multitask".loc)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { displayPreferences = LCFloatingMenuPreferences() }
+        .onAppear {
+            displayPreferences = LCFloatingMenuPreferences()
+            let beadMultitasking = LCFloatingMenuMultitaskingEnabled()
+            if launchInMultitaskMode != beadMultitasking {
+                launchInMultitaskMode = beadMultitasking
+            }
+        }
+        .onChange(of: launchInMultitaskMode) { newValue in
+            if LCFloatingMenuMultitaskingEnabled() != newValue,
+               let error = LCFloatingMenuSetMultitaskingEnabled(newValue) {
+                displayError = error.localizedDescription
+            }
+        }
         .alert("设置未保存", isPresented: Binding(get: { displayError != nil }, set: { if !$0 { displayError = nil } })) {
             Button("确定") { displayError = nil }
         } message: {

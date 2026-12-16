@@ -205,6 +205,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     // Old releases forced LC's backend and saved a snapshot. Its provenance is
     // ambiguous after manual edits; never replay it over the user's current value.
     [[LCOrbitHost hostDefaults] removeObjectForKey:PreviousModeKey];
+    [[LCOrbitHost hostDefaults] setBool:enabled forKey:@"LCLaunchInMultitaskMode"];
     if(enabled && [self respondsToSelector:@selector(refreshPresentation)]) [self refreshPresentation];
     [NSNotificationCenter.defaultCenter postNotificationName:LCOrbitMultitaskConfigurationChangedNotification object:self];
     RefreshAutomaticPiP();

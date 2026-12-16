@@ -13,6 +13,9 @@ struct LiveContainerSwiftUIApp : SwiftUI.App {
     init() {
         if #available(iOS 16.0, *) {
             LCOrbitStartBuiltIn()
+            if LCFloatingMenuMultitaskingEnabled() && !UserDefaults.standard.bool(forKey: "LCLaunchInMultitaskMode") {
+                UserDefaults.standard.set(true, forKey: "LCLaunchInMultitaskMode")
+            }
         }
         let fm = FileManager()
         var tempApps: [LCAppModel] = []
