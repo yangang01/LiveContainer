@@ -16,8 +16,6 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
     @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = false
-    @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
-    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     @State private var displayPreferences: [String: Any] = [:]
     @State private var displayError: String?
@@ -67,26 +65,6 @@ struct LCMultitaskSettingView: View {
                 }
             }
             
-            Section {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("lc.settings.dockWidth".loc)
-                            .foregroundColor(.primary)
-                        Spacer()
-                        Text("\(Int(dockWidth))px")
-                            .foregroundColor(.secondary)
-                            .font(.caption)
-                    }
-                    Slider(value: $dockWidth, in: 20...120) {
-                        Text("lc.settings.dockWidth".loc)
-                    }
-                    .tint(.accentColor)
-                }
-                .padding(.vertical, 4)
-                Toggle(isOn: $hideCollapsedDock) {
-                    Text("lc.settings.hideCollapsedDock".loc)
-                }
-            }
             Section("屏幕与旋转") {
                 Toggle("左横屏自适应", isOn: displayPreference("unlockOrientation", default: true))
                 Toggle("锁定禁右横屏", isOn: displayPreference("lockBanRightLandscape", default: true))

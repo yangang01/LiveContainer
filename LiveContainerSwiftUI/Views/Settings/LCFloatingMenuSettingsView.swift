@@ -62,7 +62,6 @@ struct LCFloatingMenuSettingsView: View {
                 Picker("任务切换菜单", selection: Binding(get: { switcherMode }, set: {
                     apply(LCFloatingMenuSetSwitcherMode($0))
                 })) {
-                    Text("系统（LC）").tag(0)
                     Text("微珠").tag(1)
                     Text("自适应").tag(2)
                 }
@@ -129,6 +128,10 @@ struct LCFloatingMenuSettingsView: View {
         preferences = LCFloatingMenuPreferences()
         multitasking = LCFloatingMenuMultitaskingEnabled()
         switcherMode = LCFloatingMenuSwitcherMode()
+        if switcherMode == 0 {
+            _ = LCFloatingMenuSetSwitcherMode(1)
+            switcherMode = LCFloatingMenuSwitcherMode()
+        }
         switcherPresentation = LCFloatingMenuSwitcherPresentation()
         hapticStrength = preferences["LCFloatingMenu.hapticStrength"] as? Double ?? 0.5
         let savedGap = preferences["LCFloatingMenu.adaptiveDockBottomGap"] as? Double ?? 4

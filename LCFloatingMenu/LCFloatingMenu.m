@@ -70,8 +70,13 @@ static void FMEndPreferenceSnapshot(void) {
 }
 static NSDictionary *GuestInfo(void) { return [LCOrbitHost guestInfo]; }
 static BOOL FMHostUI(void) { return [LCOrbitHost isHostUI]; }
+static BOOL FMHasVisibleGuestTask(void) {
+    if(![LCOrbitMultitask isEnabled]) return NO;
+    UIViewController *activeTask=[LCOrbitMultitask activeWindow];
+    return activeTask && !activeTask.view.hidden && activeTask.view.alpha>.05;
+}
 static BOOL FMAllowedOnCurrentTab(void) {
-    if(!FMHostUI()) return YES;
+    if(!FMHostUI() || FMHasVisibleGuestTask()) return YES;
     Class bridge=NSClassFromString(@"LCSharedUtils");
     SEL selector=NSSelectorFromString(@"floatingMenuAllowedOnHostTab");
     return ![bridge respondsToSelector:selector] ||
@@ -4833,9 +4838,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
     [self openSettingsInScene:self.window.windowScene?:[self foregroundScene]];
 }
 - (void)openSettingsInScene:(UIWindowScene *)scene {
-    UIViewController *activeTask=[LCOrbitMultitask isEnabled]?[LCOrbitMultitask activeWindow]:nil;
-    BOOL hasVisibleGuestTask=(activeTask && !activeTask.view.hidden && activeTask.view.alpha>.05);
-    if(FMHostUI() && NSClassFromString(@"LCSharedUtils") && !hasVisibleGuestTask) {
+    if(FMHostUI() && NSClassFromString(@"LCSharedUtils") && !FMHasVisibleGuestTask()) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LCOpenFloatingMenuSettings" object:scene];
         return;
     }
