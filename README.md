@@ -46,7 +46,8 @@
 
 - [LiveContainer](https://github.com/LiveContainer/LiveContainer) 上游项目及全部贡献者
 - [RyukSign](https://github.com/faroukbmiled/RyukSign)：软件源界面参考
-- [LC-Floating-Return](https://github.com/LinkPass888/LC-Floating-Return)：悬浮返回按钮原项目，现已内置
+- [LiveContainer](https://github.com/LinkPass888/LiveContainer) 上游LiveContainer二次开发项目
+- [LC-SS-widget-export](https://github.com/dompling/LC-SS-widget-export) 微珠插件原项目，现已内置
 
 ## 许可证
 
