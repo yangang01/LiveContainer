@@ -1000,7 +1000,7 @@ struct AppIconView: View {
             Button(role: .destructive) {
                 dockManager.closeApp(app)
             } label: {
-                Label(closeTitle, systemImage: "xmark.circle")
+                Label("lc.multitask.closeAction".loc, systemImage: "xmark")
             }
         }
         .accessibilityLabel(Text(app.appName))
@@ -1050,11 +1050,11 @@ private struct ActiveAppDot: View {
 
     var body: some View {
         Circle()
-            .fill(Color(red: 0.64, green: 0.92, blue: 0.69))
-            .overlay { Circle().strokeBorder(.black.opacity(0.28), lineWidth: 0.75) }
+            .fill(Color(red: 0.16, green: 0.84, blue: 0.38))
+            .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
             .frame(width: 7, height: 7)
-            .opacity(reduceMotion || !pulse ? 1 : 0.65)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 1.15).repeatForever(), value: pulse)
+            .opacity(reduceMotion || !pulse ? 1 : 0.25)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
             .onAppear { pulse = true }
     }
 }
