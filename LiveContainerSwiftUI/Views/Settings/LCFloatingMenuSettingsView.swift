@@ -30,6 +30,7 @@ struct LCFloatingMenuSettingsView: View {
     @State private var preferences: [String: Any] = [:]
     @State private var multitasking = false
     @State private var switcherMode = 0
+    @AppStorage("LCPreferredBeadSwitcherMode") private var preferredBeadSwitcherMode = 1
     @State private var switcherPresentation = 0
     @State private var hapticStrength = 0.5
     @State private var dockBottomGap = 4.0
@@ -60,13 +61,29 @@ struct LCFloatingMenuSettingsView: View {
                 Toggle("开启多任务", isOn: Binding(get: { multitasking }, set: {
                     apply(LCFloatingMenuSetMultitaskingEnabled($0))
                 }))
-                Picker("任务切换菜单", selection: Binding(get: { switcherMode }, set: {
-                    apply(LCFloatingMenuSetSwitcherMode($0))
-                })) {
-                    Text("微珠").tag(1)
-                    Text("自适应").tag(2)
+                if multitasking {
+                    Picker("任务切换界面", selection: Binding(get: { switcherMode == 0 }, set: { dock in
+                        if dock {
+                            preferredBeadSwitcherMode = switcherMode
+                        }
+                        apply(LCFloatingMenuSetSwitcherMode(dock ? 0 : (preferredBeadSwitcherMode == 2 ? 2 : 1)))
+                    })) {
+                        Text("微珠").tag(false)
+                        Text("LiveContainer Dock").tag(true)
+                    }
+                    if switcherMode == 0 {
+                        NavigationLink("Dock 设置") {
+                            LCMultitaskSettingView()
+                        }
+                    } else {
+                        Picker("微珠布局", selection: Binding(get: { switcherMode }, set: {
+                            apply(LCFloatingMenuSetSwitcherMode($0))
+                        })) {
+                            Text("侧边栏").tag(1)
+                            Text("自适应").tag(2)
+                        }
+                    }
                 }
-                .disabled(!multitasking)
 
                 if multitasking && switcherMode == 2 {
                     Picker("自适应布局", selection: Binding(get: { switcherPresentation }, set: {
@@ -90,6 +107,12 @@ struct LCFloatingMenuSettingsView: View {
                 } label: {
                     Text(hapticStrength, format: .percent.precision(.fractionLength(0)))
                 }
+            }
+
+            Section("屏幕与旋转") {
+                Toggle("左横屏自适应", isOn: preference("unlockOrientation", default: true))
+                Toggle("锁定禁右横屏", isOn: preference("lockBanRightLandscape", default: true))
+                Toggle("保持屏幕常亮", isOn: preference("keepScreenAwake", default: false))
             }
 
             Section("应用切换") {
@@ -132,10 +155,6 @@ struct LCFloatingMenuSettingsView: View {
         preferences = LCFloatingMenuPreferences()
         multitasking = LCFloatingMenuMultitaskingEnabled()
         switcherMode = LCFloatingMenuSwitcherMode()
-        if switcherMode == 0 {
-            _ = LCFloatingMenuSetSwitcherMode(1)
-            switcherMode = LCFloatingMenuSwitcherMode()
-        }
         switcherPresentation = LCFloatingMenuSwitcherPresentation()
         hapticStrength = preferences["LCFloatingMenu.hapticStrength"] as? Double ?? 0.5
         let savedGap = preferences["LCFloatingMenu.adaptiveDockBottomGap"] as? Double ?? 4

@@ -91,10 +91,9 @@ struct LCTabView: View {
         .onChange(of: sharedModel.floatingMenuSettingsTab) { _ in updateFloatingMenuVisibility() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("LCOpenFloatingMenuSettings"))) { notification in
             if let sourceScene = notification.object as? UIWindowScene,
-               let scene = sceneDelegate.window?.windowScene, scene !== sourceScene {
+               sourceScene !== sceneDelegate.window?.windowScene {
                 return
             }
-            guard sharedModel.floatingMenuSettingsTab == nil else { return }
             sharedModel.openFloatingMenuSettings(in: sharedModel.selectedTab)
         }
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)

@@ -116,6 +116,7 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     
     func makeCoordinator() -> Coordinator {
         Coordinator(onAppInitialize: onAppInitialize, onExit: {
+            MultitaskDockManager.shared.removeRunningApp(dataUUID)
             show = false
         }, onReturnHome: onReturnHome, onOpenFloatingSettings: onOpenFloatingSettings)
     }
@@ -164,6 +165,7 @@ struct MultitaskAppWindow: View {
                     DispatchQueue.main.async {
                         if error == nil {
                             self.pid = Int(pid)
+                            MultitaskDockManager.shared.addRunningApp(appInfo.displayName, appUUID: appInfo.dataUUID, view: nil)
                         } else {
                             self.errorMessage = error?.localizedDescription
                         }
@@ -180,12 +182,15 @@ struct MultitaskAppWindow: View {
                     }
                 }, onOpenFloatingSettings: { guest in
                     let model = DataManager.shared.model
-                    guard model.floatingMenuSettingsTab == nil else { return }
+                    guard model.floatingMenuSettingsTab == nil,
+                          model.floatingSettingsNativeGuest == nil,
+                          !LCOrbitFloatingMenuSettingsActive() else { return }
                     model.floatingSettingsNativeGuest = guest
                     if let session = model.mainWindowSession, UIApplication.shared.openSessions.contains(session) {
                         let tab = model.selectedTab
                         model.openFloatingMenuSettings(in: tab)
                         UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { error in
+                            guard model.floatingSettingsNativeGuest === guest else { return }
                             model.floatingSettingsNativeGuest = nil
                             model.floatingMenuSettingsLink(in: tab).wrappedValue = false
                             NSLog("[LC] Could not open floating menu settings: %@", error.localizedDescription)
@@ -201,6 +206,7 @@ struct MultitaskAppWindow: View {
             .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
             .onReceive(pub) { out in
                 if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
+                    MultitaskDockManager.shared.removeRunningApp(appInfo.dataUUID)
                     show = false
                 }
             }

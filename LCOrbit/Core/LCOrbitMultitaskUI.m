@@ -212,7 +212,7 @@ static void RememberAppearance(UIViewController *window) {
     NSDictionary *snapshot=@{@"frame":[NSValue valueWithCGRect:view.frame],
         @"maximized":@([(id)window isMaximized]),@"scale":@([(id)window scaleRatio]),
         @"radius":@(view.layer.cornerRadius),@"border":@(view.layer.borderWidth),
-        @"autoresizing":@(view.autoresizingMask),@"hidden":@(view.hidden),
+        @"autoresizing":@(view.autoresizingMask),
         @"barHidden":@(bar.hidden),@"barAlpha":@(bar.alpha),
         @"handleHidden":@(handle.hidden),@"handleAlpha":@(handle.alpha),
         @"contentTransform":[NSValue valueWithCGAffineTransform:content?content.transform:CGAffineTransformIdentity],
@@ -733,7 +733,7 @@ static void RestoreAppearance(UIViewController *window) {
     window.view.autoresizingMask=[snapshot[@"autoresizing"] unsignedIntegerValue];
     window.view.layer.cornerRadius=[snapshot[@"radius"] doubleValue];
     window.view.layer.borderWidth=[snapshot[@"border"] doubleValue];
-    window.view.hidden=[snapshot[@"hidden"] boolValue];window.view.alpha=1;
+    // Keep the task's current visibility when returning to native geometry.
     [(id)window setIsMaximized:[snapshot[@"maximized"] boolValue]];
     CGFloat scale=[snapshot[@"scale"] doubleValue];
     [(id)window setScaleRatio:scale];

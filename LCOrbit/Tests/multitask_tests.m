@@ -199,7 +199,7 @@ int main(void) {
             [bridge setEnabled:YES error:&error];
             Expect([Defaults integerForKey:@"LCMultitaskMode"]==1,@"system startup does not force virtual backend");
             [Defaults setInteger:0 forKey:@"LCMultitaskMode"];
-            Expect(![bridge shouldShowFloatingMenu],@"native task menu hides bead overlay");
+            Expect([bridge shouldShowFloatingMenu],@"Dock mode keeps the bead's return and settings shortcuts");
             [bridge setUseSystemMenu:NO error:&error];
         }
         __block NSUInteger menuRequests=0;
@@ -275,6 +275,14 @@ int main(void) {
             Expect([bridge launchGuest:b error:&error] && Launches==3 && [bridge isCurrentGuest:b],
                 @"native menu mode reuses running tasks without classic restart");
             Expect(wa.running && wb.running,@"menu changes keep every guest process alive");
+            LCOrbitBeginFloatingMenuSettings(YES);
+            Expect([bridge setUseSystemMenu:NO error:&error] && [bridge runningTasks].count==2 &&
+                ![bridge activeWindow],@"switching from Dock inside settings keeps both guests hidden and running");
+            Expect([bridge setUseSystemMenu:YES error:&error] && [bridge runningTasks].count==2 &&
+                ![bridge activeWindow],@"switching back to Dock inside settings leaves both guests intact");
+            LCOrbitEndFloatingMenuSettings();
+            Expect([bridge activeWindow]==wb && wa.running && wb.running && Launches==3,
+                @"finishing settings restores only the original guest without restarting any task");
             BOOL tracksHide=[bridge respondsToSelector:@selector(didHideWindow:)];
             Expect(tracksHide,@"LC native minimize can clear the current task without terminating it");
             if(tracksHide) {

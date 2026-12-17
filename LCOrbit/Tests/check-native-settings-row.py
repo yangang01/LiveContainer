@@ -7,6 +7,8 @@ tabs = (root / "LiveContainerSwiftUI/Views/LCTabView.swift").read_text()
 bead = (root / "LCFloatingMenu/LCFloatingMenu.m").read_text()
 tweaks = (root / "LCOrbit/Core/LCOrbitSharedTweaksViewController.m").read_text()
 guest = (root / "LiveContainerSwiftUI/MultitaskSupport/AppSceneViewController.m").read_text()
+guest_window = (root / "LiveContainerSwiftUI/MultitaskSupport/MultitaskAppWindow.swift").read_text()
+shared = (root / "LiveContainerSwiftUI/Utilities/Shared.swift").read_text()
 apps = (root / "LiveContainerSwiftUI/Views/Settings/LCFloatingMenuAppsView.swift").read_text()
 modules = (root / "LiveContainerSwiftUI/Views/LCTweaksView.swift").read_text()
 diagnostics = (root / "LiveContainerSwiftUI/Views/Settings/LCOrbitDiagnosticsView.swift").read_text()
@@ -37,3 +39,23 @@ assert "ToolbarItemGroup(placement: .navigationBarTrailing)" in native
 assert "加载共享微珠 dylib" not in bead
 assert all(text not in bead for text in ("配置与更新", "FMFetchUpdateRelease", "autoCheckUpdate"))
 print("Built-in settings navigation and update removal: PASS")
+
+footer = bead.split("- (void)buildAppFooter:(UIView *)glass {", 1)[1].split("\n}", 1)[0]
+route = bead.split("- (void)openSettingsInScene:(UIWindowScene *)scene {", 1)[1].split("\n}", 1)[0]
+assert footer.count('NSStringFromSelector(@selector(openSettings))') == 1
+assert footer.index('@"微珠设置"') > footer.index('@"收起菜单"')
+assert "[tap requireGestureRecognizerToFail:hold]" in bead
+assert "hold.cancelsTouchesInView=YES;" in guest
+assert route.index("self.isOpen=NO;") < route.index('postNotificationName:@"LCOpenFloatingMenuSettings"')
+assert route.index("FMHasPendingHostSettingsRequest(defaults)") < route.index("launchGuestPath:")
+assert "floatingMenuSettingsTab == nil, !LCOrbitFloatingMenuSettingsActive()" in shared
+assert "model.floatingSettingsNativeGuest == nil" in guest_window
+print("Settings shortcuts share the native route and reject duplicate requests: PASS")
+
+decorated = (root / "LiveContainerSwiftUI/MultitaskSupport/DecoratedAppSceneViewController.m").read_text()
+close = decorated.split("- (void)closeWindow {", 1)[1].split("\n}", 1)[0]
+exit_handler = decorated.split("- (void)appSceneVCAppDidExit:", 1)[1].split("\n}", 1)[0]
+assert "self.skipTerminationAnimation |= LCOrbitFloatingMenuSettingsActive()" in close
+assert "if(self.skipTerminationAnimation || LCOrbitFloatingMenuSettingsActive()" in exit_handler
+assert exit_handler.index("[self.view removeFromSuperview];") < exit_handler.index("UIViewAnimationOptionTransitionCurlUp")
+print("Guest exit skips the curl animation while settings is open: PASS")

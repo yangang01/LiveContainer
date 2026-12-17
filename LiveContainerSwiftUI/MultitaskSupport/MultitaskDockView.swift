@@ -138,14 +138,30 @@ class AppInfoProvider {
 
     @objc public var windowHostingView = VirtualWindowsHostView()
     private var hostingWasHidden: Bool?
+    private var dockEdgeGestures: [UIScreenEdgePanGestureRecognizer] = []
 
     func setFloatingSettingsPresented(_ presented: Bool) {
         if presented, hostingWasHidden == nil {
             hostingWasHidden = windowHostingView.isHidden
             windowHostingView.isHidden = true
+            setupEdgeGestureRecognizers()
         } else if !presented, let wasHidden = hostingWasHidden {
             hostingWasHidden = nil
             windowHostingView.isHidden = wasHidden
+            if isDockEnabled(), !apps.isEmpty {
+                if isVisible {
+                    updateDockFrame(animated: false)
+                    setupEdgeGestureRecognizers()
+                } else {
+                    showDock(animated: false)
+                }
+            } else {
+                dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
+                dockEdgeGestures.removeAll()
+                hostingController?.view.layer.removeAllAnimations()
+                hostingController?.view.removeFromSuperview()
+                isVisible = false
+            }
         }
     }
     internal var hostingController: UIHostingController<AnyView>?
@@ -281,7 +297,11 @@ class AppInfoProvider {
     }
 
     public var keyWindow: UIWindow? {
-        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
+        let session = DataManager.shared.model.mainWindowSession
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.session == session } ?? scenes.first { $0.activationState == .foregroundActive }
+        return scene?.windows.first { $0.windowLevel == .normal && $0.isKeyWindow }
+            ?? scene?.windows.first { $0.windowLevel == .normal }
     }
 
     public var safeAreaInsets: UIEdgeInsets {
@@ -292,7 +312,7 @@ class AppInfoProvider {
     }
 
     private var safeAreaHeight: CGFloat {
-        keyWindow!.bounds.height - safeAreaInsets.top - safeAreaInsets.bottom
+        (keyWindow?.bounds.height ?? 0) - safeAreaInsets.top - safeAreaInsets.bottom
     }
     
     override init() {
@@ -347,9 +367,9 @@ class AppInfoProvider {
     }
 
     private func updateDockFrame(animated: Bool = true) {
-        guard let hostingController = hostingController else { return }
+        guard let hostingController, let keyWindow else { return }
 
-        let screenBounds = keyWindow!.bounds
+        let screenBounds = keyWindow.bounds
         let currentDockWidth = self.dockWidth
         
         let dockHeight = calculateTargetDockHeight(forWidth: currentDockWidth)
@@ -444,8 +464,6 @@ class AppInfoProvider {
     }
     
     @objc public func removeRunningApp(_ appUUID: String) {
-        guard isDockEnabled() else { return }
-        
         DispatchQueue.main.async {
             self.apps.removeAll { $0.appUUID == appUUID }
             
@@ -458,34 +476,48 @@ class AppInfoProvider {
     }
     
     @objc public func showDock() {
+        showDock(animated: true)
+    }
+
+    private func showDock(animated: Bool) {
         guard hostingWasHidden == nil else { return }
         guard isDockEnabled() else { return }
-        guard !isVisible, let hostingController = hostingController else { return }
+        guard !apps.isEmpty, !isVisible, let hostingController = hostingController else { return }
         
         guard let keyWindow = self.keyWindow else { return }
         
         DispatchQueue.main.async {
-            guard self.hostingWasHidden == nil else { return }
+            guard self.hostingWasHidden == nil, self.isDockEnabled(),
+                  !self.apps.isEmpty, !self.isVisible, self.keyWindow === keyWindow else { return }
             self.isVisible = true
             
             let screenBounds = keyWindow.bounds
             let currentDockWidth = self.dockWidth
             let initialHeight = Constants.initialDockShowHeight
             
-            // If not already in view hierarchy, add it
+            // Reuse the last position when settings temporarily detached the Dock.
             if hostingController.view.superview == nil {
+                hostingController.view.transform = .identity
                 keyWindow.addSubview(hostingController.view)
-                hostingController.view.frame = CGRect(
-                    x: screenBounds.width - currentDockWidth,
-                    y: (screenBounds.height - initialHeight) / 2,
-                    width: currentDockWidth,
-                    height: initialHeight
-                )
+                if hostingController.view.frame.isEmpty {
+                    hostingController.view.frame = CGRect(
+                        x: screenBounds.width - currentDockWidth,
+                        y: (screenBounds.height - initialHeight) / 2,
+                        width: currentDockWidth,
+                        height: initialHeight
+                    )
+                }
             }
             
             self.updateDockFrame(animated: false) 
             
             self.setupEdgeGestureRecognizers()
+
+            guard animated else {
+                hostingController.view.alpha = 1
+                hostingController.view.transform = .identity
+                return
+            }
             
             hostingController.view.alpha = 0
             let initialScale = Constants.initialScale
@@ -508,6 +540,7 @@ class AppInfoProvider {
         guard isVisible, let hostingController = hostingController else { return }
         
         DispatchQueue.main.async {
+            guard self.isVisible, self.apps.isEmpty, let keyWindow = self.keyWindow else { return }
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
                 delay: 0,
@@ -519,7 +552,7 @@ class AppInfoProvider {
                 let finalScale = Constants.initialScale
                 hostingController.view.transform = CGAffineTransform(scaleX: finalScale, y: finalScale)
                 // Move off-screen to hide, but keep in view hierarchy
-                let screenBounds = self.keyWindow!.bounds
+                let screenBounds = keyWindow.bounds
                 let currentDockWidth = self.dockWidth
                 let targetX = self.calculateTargetX(isDockHidden: true, isOnRightSide: hostingController.view.frame.midX > screenBounds.width / 2, dockWidth: currentDockWidth, screenWidth: screenBounds.width)
                 let targetY = hostingController.view.frame.origin.y // Keep current Y
@@ -527,6 +560,7 @@ class AppInfoProvider {
             } completion: { _ in
                 self.isVisible = false
                 hostingController.view.transform = .identity
+                self.showDock()
             }
         }
     }
@@ -602,18 +636,16 @@ class AppInfoProvider {
     
     // Find and bring corresponding multitask view to front
     func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
-            return false
+        guard hostingWasHidden == nil,
+              let app = apps.first(where: { $0.appUUID == uuid }) else { return false }
+        if let targetView = app.view, let window = targetView.window {
+            passURLSchemeToView(targetView)
+            animateViewAppearance(targetView, from: center, in: window)
+            return true
         }
-
-        for window in windowScene.windows {
-            if let targetView = findMultitaskView(in: window, withUUID: uuid) {
-                passURLSchemeToView(targetView)
-                animateViewAppearance(targetView, from: center, in: window)
-                return true
-            }
+        if #available(iOS 16.1, *), app.view == nil {
+            return MultitaskWindowManager.openExistingAppWindow(dataUUID: uuid)
         }
-        
         return false
     }
 
@@ -688,11 +720,6 @@ class AppInfoProvider {
         }
     }
     
-    // Recursively find multitask view
-    private func findMultitaskView(in view: UIView, withUUID uuid: String) -> UIView? {
-        apps.first { $0.appUUID == uuid }?.view
-    }
-    
     // Get view's dataUUID property through reflection
     private func getDataUUID(from view: UIView) -> String? {
         let mirror = Mirror(reflecting: view)
@@ -709,22 +736,17 @@ class AppInfoProvider {
     }
     
     @objc public func addRunningAppWithInfo(_ appInfo: LCAppInfo?, appUUID: String, view: UIView?) {
-        guard isDockEnabled() else { return }
-        
-        if apps.contains(where: { $0.appUUID == appUUID }) {
-            return
-        }
-        
         let appName = appInfo?.displayName() ?? "Unknown App"
         let appModel = DockAppModel(appName: appName, appUUID: appUUID, appInfo: appInfo, view: view)
         
         DispatchQueue.main.async {
+            guard !self.apps.contains(where: { $0.appUUID == appUUID }) else { return }
             self.apps.append(appModel)
             
-            if self.apps.count == 1 {
-                self.showDock()
-            } else if self.isVisible {
+            if self.isVisible {
                 self.updateDockFrame()
+            } else {
+                self.showDock()
             }
         }
     }
@@ -785,14 +807,9 @@ class AppInfoProvider {
     
     // Add edge gesture recognition areas when dock is hidden
     private func setupEdgeGestureRecognizers() {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let keyWindow = windowScene.windows.first else { return }
-        
-        keyWindow.gestureRecognizers?.removeAll { gesture in
-            return gesture is UITapGestureRecognizer || gesture is UIScreenEdgePanGestureRecognizer
-        }
-        
-        if isDockHidden {
+        dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
+        dockEdgeGestures.removeAll()
+        if hostingWasHidden == nil, isDockHidden, isDockEnabled(), let keyWindow {
             let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             leftEdgeGesture.edges = .left
             keyWindow.addGestureRecognizer(leftEdgeGesture)
@@ -800,11 +817,13 @@ class AppInfoProvider {
             let rightEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             rightEdgeGesture.edges = .right
             keyWindow.addGestureRecognizer(rightEdgeGesture)
+            dockEdgeGestures = [leftEdgeGesture, rightEdgeGesture]
         }
     }
     
     @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard isDockHidden, gesture.state == .began || gesture.state == .changed else {
+        guard hostingWasHidden == nil, isDockEnabled(), isDockHidden,
+              gesture.state == .began || gesture.state == .changed else {
             return
         }
         
@@ -818,8 +837,7 @@ class AppInfoProvider {
     
     // MARK: - Multitask Mode Check
     private func isDockEnabled() -> Bool {
-        // Microbead (LCOrbit) owns multitasking navigation; keep the native sidebar disabled.
-        return false
+        LCFloatingMenuMultitaskingEnabled() && LCFloatingMenuSwitcherMode() == 0
     }
 }
 

@@ -9,7 +9,8 @@ import SwiftUI
 
 struct LCMultitaskSettingView: View {
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
-    @AppStorage("LCLaunchInMultitaskMode") var launchInMultitaskMode = false
+    @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) private var dockWidth = 90.0
+    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) private var hideCollapsedDock = false
     @AppStorage("LCLaunchMultitaskMaximized") var launchMultitaskMaximized = false
     @AppStorage("LCMultitaskBottomWindowBar", store: LCUtils.appGroupUserDefault) var bottomWindowBar = false
     @AppStorage("LCAutoEndPiP", store: LCUtils.appGroupUserDefault) var autoEndPiP = false
@@ -17,12 +18,14 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
     @AppStorage("LCMaxOneAppOnStage", store: LCUtils.appGroupUserDefault) var onlyOneAppOnStage = false
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
-    @State private var displayPreferences: [String: Any] = [:]
-    @State private var displayError: String?
     
     var body: some View {
         List {
-            Section {
+            Section("Dock") {
+                Stepper("宽度 \(Int(dockWidth)) pt", value: $dockWidth, in: 60...140, step: 5)
+                Toggle("隐藏收起后的 Dock", isOn: $hideCollapsedDock)
+            }
+            Section("窗口") {
                 if(UIApplication.shared.supportsMultipleScenes) {
                     Picker(selection: $multitaskMode) {
                         Text("lc.settings.multitaskMode.virtualWindow".loc).tag(MultitaskMode.virtualWindow)
@@ -31,10 +34,6 @@ struct LCMultitaskSettingView: View {
                         Text("lc.settings.multitaskMode".loc)
                     }
                 }
-                Toggle(isOn: $launchInMultitaskMode) {
-                    Text("lc.settings.autoLaunchInMultitaskMode".loc)
-                }
-                
                 if multitaskMode == .virtualWindow {
                     Toggle(isOn: $launchMultitaskMaximized) {
                         Text("lc.settings.launchMultitaskMaximized".loc)
@@ -64,43 +63,8 @@ struct LCMultitaskSettingView: View {
 
                 }
             }
-            
-            Section("屏幕与旋转") {
-                Toggle("左横屏自适应", isOn: displayPreference("unlockOrientation", default: true))
-                Toggle("锁定禁右横屏", isOn: displayPreference("lockBanRightLandscape", default: true))
-                Toggle("保持屏幕常亮", isOn: displayPreference("keepScreenAwake", default: false))
-            }
         }
-        .navigationTitle("lc.appBanner.multitask".loc)
+        .navigationTitle("Dock 设置")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            displayPreferences = LCFloatingMenuPreferences()
-            let beadMultitasking = LCFloatingMenuMultitaskingEnabled()
-            if launchInMultitaskMode != beadMultitasking {
-                launchInMultitaskMode = beadMultitasking
-            }
-        }
-        .onChange(of: launchInMultitaskMode) { newValue in
-            if LCFloatingMenuMultitaskingEnabled() != newValue,
-               let error = LCFloatingMenuSetMultitaskingEnabled(newValue) {
-                displayError = error.localizedDescription
-            }
-        }
-        .alert("设置未保存", isPresented: Binding(get: { displayError != nil }, set: { if !$0 { displayError = nil } })) {
-            Button("确定") { displayError = nil }
-        } message: {
-            Text(displayError ?? "")
-        }
-    }
-
-    private func displayPreference(_ key: String, default fallback: Bool) -> Binding<Bool> {
-        let storageKey = "LCFloatingMenu." + key
-        return Binding(get: { displayPreferences[storageKey] as? Bool ?? fallback }, set: { value in
-            if let error = LCFloatingMenuSetPreference(key, value) {
-                displayError = error.localizedDescription
-            } else {
-                displayPreferences[storageKey] = value
-            }
-        })
     }
 }

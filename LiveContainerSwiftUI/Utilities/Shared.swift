@@ -90,7 +90,7 @@ class SharedModel: ObservableObject {
     weak var floatingSettingsNativeGuest: UIViewController?
 
     func openFloatingMenuSettings(in tab: LCTabIdentifier) {
-        guard floatingMenuSettingsTab == nil else { return }
+        guard floatingMenuSettingsTab == nil, !LCOrbitFloatingMenuSettingsActive() else { return }
         if #available(iOS 16.0, *) {
             MultitaskDockManager.shared.setFloatingSettingsPresented(true)
         }
@@ -114,7 +114,8 @@ class SharedModel: ObservableObject {
         floatingSettingsNativeGuest = nil
         if #available(iOS 16.0, *), LCFloatingMenuMultitaskingEnabled(),
            let nativeGuest = nativeGuestController as? AppSceneViewController, nativeGuest.isAppRunning,
-           let session = nativeGuest.viewIfLoaded?.window?.windowScene?.session {
+           let session = nativeGuest.viewIfLoaded?.window?.windowScene?.session,
+           UIApplication.shared.openSessions.contains(session) {
             UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil, errorHandler: nil)
         }
     }

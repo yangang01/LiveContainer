@@ -194,18 +194,6 @@ struct LCSettingsView: View {
                     Text("lc.settings.category.runtimeContainer".loc)
                 }
 
-                if #available(iOS 16.1, *) {
-                    Section {
-                        NavigationLink {
-                            LCMultitaskSettingView()
-                        } label: {
-                            Text("lc.appBanner.multitask".loc)
-                        }
-                    } footer: {
-                        Text("lc.settings.multitaskDesc".loc)
-                    }
-                }
-
                 if #available(iOS 16.0, *) {
                     Section {
                         NavigationLink("诊断") {

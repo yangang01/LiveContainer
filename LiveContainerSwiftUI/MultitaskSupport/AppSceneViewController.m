@@ -253,8 +253,10 @@
     self.returnBead = bead;
     bead.translatesAutoresizingMaskIntoConstraints = NO;
     [bead addTarget:self action:@selector(returnToContainer) forControlEvents:UIControlEventTouchUpInside];
-    [bead addGestureRecognizer:[[UILongPressGestureRecognizer alloc]
-        initWithTarget:self action:@selector(openFloatingMenuSettings:)]];
+    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]
+        initWithTarget:self action:@selector(openFloatingMenuSettings:)];
+    hold.cancelsTouchesInView=YES;
+    [bead addGestureRecognizer:hold];
     [self.view addSubview:bead];
     UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[

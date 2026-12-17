@@ -6,6 +6,7 @@
 #import "PiPManager.h"
 #import "VirtualWindowsHostView.h"
 #import "../../LiveContainer/Localization.h"
+#import "../../LCOrbit/SDK/LCOrbitBuiltIn.h"
 #import "utils.h"
 
 @interface DecoratedAppSceneViewController()
@@ -15,6 +16,7 @@
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) UIBarButtonItem *maximizeButton;
 @property(nonatomic) bool isAppTerminationRequested;
+@property(nonatomic) BOOL skipTerminationAnimation;
 @end
 
 @implementation DecoratedAppSceneViewController
@@ -240,6 +242,9 @@
 }
 
 - (void)closeWindow {
+    // The Guest can exit after the settings page has already been dismissed.
+    self.skipTerminationAnimation |= LCOrbitFloatingMenuSettingsActive() ||
+        self.view.hidden || self.view.alpha <= 0.01;
     _isAppTerminationRequested = true;
     if([_appSceneVC isAppRunning]) {
         [_appSceneVC terminate];
@@ -335,12 +340,19 @@
         MultitaskDockManager *dock = [MultitaskDockManager shared];
         [dock removeRunningApp:self.dataUUID];
         
-        self.view.layer.masksToBounds = NO;
-        [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
+        if(self.skipTerminationAnimation || LCOrbitFloatingMenuSettingsActive() ||
+           self.view.hidden || self.view.alpha <= 0.01 || self.view.superview.hidden || !self.view.window) {
+            [self.view.layer removeAllAnimations];
             self.view.hidden = YES;
-        } completion:^(BOOL b){
             [self.view removeFromSuperview];
-        }];
+        } else {
+            self.view.layer.masksToBounds = NO;
+            [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
+                self.view.hidden = YES;
+            } completion:^(BOOL completed){
+                [self.view removeFromSuperview];
+            }];
+        }
         
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];

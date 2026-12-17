@@ -2573,14 +2573,17 @@ UIButton *LCFloatingMenuCreateReturnBead(void) {
     button.accessibilityHint=@"轻触展开，拖动移动，长按进入菜单设置";
     button.accessibilityTraits=UIAccessibilityTraitButton;
     [button addTarget:self action:@selector(wakeOrb) forControlEvents:UIControlEventTouchDown];
+    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(hold:)];
+    hold.minimumPressDuration=.55;
+    hold.cancelsTouchesInView=YES;
+    [button addGestureRecognizer:hold];
     if(BoolPref([@"override." stringByAppendingString:GuestID()],NO) &&
        BoolPref([@"doubleTap." stringByAppendingString:GuestID()],NO)) {
         UITapGestureRecognizer *tap=[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggle)];
-        tap.numberOfTapsRequired=2;[button addGestureRecognizer:tap];
+        tap.numberOfTapsRequired=2;
+        [tap requireGestureRecognizerToFail:hold];
+        [button addGestureRecognizer:tap];
     } else [button addTarget:self action:@selector(toggle) forControlEvents:UIControlEventTouchUpInside];
-    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(hold:)];
-    hold.minimumPressDuration=.55;
-    [button addGestureRecognizer:hold];
     UIPanGestureRecognizer *pan=[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)];
     pan.delaysTouchesBegan = NO;
     pan.delaysTouchesEnded = NO;
@@ -4086,8 +4089,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
     NSUInteger appCount=[self visibleApps].count;
     // Nothing pinned (or everything pinned): no strip, and no band reserved for one.
     BOOL showsFavorites=small && !compact && [self pinnedApps].count>0;
-    // Compact drawer has exactly one footer control: LC home.
-    NSUInteger compactActions=1+([LCOrbitMultitask isPiPActive]?1:0);
+    NSUInteger compactActions=2+([LCOrbitMultitask isPiPActive]?1:0);
     CGFloat actualScale=small?MIN(Clamp(FloatPref(@"panelScale",1.0),.50,1.20),
                                    (usableWidth-20)/pw):1;
     if(!isfinite(actualScale) || actualScale<.50) return;
@@ -4687,11 +4689,10 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
                 [items addObject:@[@"arrow.clockwise",NSStringFromSelector(@selector(restart)),@"重新启动"]];
             [items addObject:@[@"house.fill",NSStringFromSelector(@selector(goHome)),@"返回 LiveContainer"]];
         }
-        [items addObjectsFromArray:@[
-            @[@"gearshape.fill",NSStringFromSelector(@selector(openSettings)),@"设置"],
-            @[self.left?@"chevron.compact.left":@"chevron.compact.right",NSStringFromSelector(@selector(toggle)),@"收起菜单"]
-        ]];
+        [items addObject:@[self.left?@"chevron.compact.left":@"chevron.compact.right",
+                          NSStringFromSelector(@selector(toggle)),@"收起菜单"]];
     }
+    [items addObject:@[@"gearshape.fill",NSStringFromSelector(@selector(openSettings)),@"微珠设置"]];
     CGFloat w=glass.bounds.size.width;
     CGFloat height=self.panelFooterHeight;
     UIView *footer=[[UIView alloc] initWithFrame:CGRectMake(compact?3:12,
@@ -4843,21 +4844,34 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
 }
 static NSString *const FMOpenHostSettingsRequest=@"LCOpenFloatingMenuSettingsOnReturn";
 
-BOOL LCOrbitConsumeFloatingMenuSettingsRequest(void) {
-    NSUserDefaults *defaults=[LCOrbitHost hostDefaults];
+static BOOL FMHasPendingHostSettingsRequest(NSUserDefaults *defaults) {
     NSTimeInterval requested=[defaults doubleForKey:FMOpenHostSettingsRequest];
-    [defaults removeObjectForKey:FMOpenHostSettingsRequest];
     NSTimeInterval age=NSDate.date.timeIntervalSince1970-requested;
     return requested>0 && age>=0 && age<120;
 }
 
+BOOL LCOrbitConsumeFloatingMenuSettingsRequest(void) {
+    NSUserDefaults *defaults=[LCOrbitHost hostDefaults];
+    BOOL pending=FMHasPendingHostSettingsRequest(defaults);
+    [defaults removeObjectForKey:FMOpenHostSettingsRequest];
+    return pending;
+}
+
 - (void)openSettingsInScene:(UIWindowScene *)scene {
-    if(FMHostUI()) {
+    BOOL host=FMHostUI();
+    NSUserDefaults *defaults=[LCOrbitHost hostDefaults];
+    if(host ? LCOrbitFloatingMenuSettingsActive() : (!GuestInfo() || FMHasPendingHostSettingsRequest(defaults))) return;
+    if(self.isOpen) {
+        [self persistAppsScroll];
+        self.isOpen=NO;
+        self.page=@"apps";
+        [self announceDrawerState];
+        [self draw];
+    }
+    if(host) {
         [NSNotificationCenter.defaultCenter postNotificationName:@"LCOpenFloatingMenuSettings" object:scene];
         return;
     }
-    if(!GuestInfo()) return;
-    NSUserDefaults *defaults=[LCOrbitHost hostDefaults];
     [defaults setDouble:NSDate.date.timeIntervalSince1970 forKey:FMOpenHostSettingsRequest];
     [defaults synchronize];
     SetPref(@"lastActiveAppKey",@"ui");

@@ -189,7 +189,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 }
 + (BOOL)shouldShowFloatingMenu {
     id module=[[LCOrbitStorage preferences] objectForKey:@"LCOrbit.module.FloatingMenu.enabled"];
-    return (!module || [module boolValue]) && !([self isEnabled] && [self usesSystemMenu]);
+    return !module || [module boolValue];
 }
 + (BOOL)setUseSystemMenu:(BOOL)system error:(NSError **)error {
     if(!NSThread.isMainThread || ![LCOrbitHost isHostUI]) return Fail(error,@"请在 LC 主界面选择多任务菜单。");
@@ -564,8 +564,6 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         if([manager respondsToSelector:activate] && ((BOOL(*)(id,SEL,id,id))objc_msgSend)(manager,activate,guest[@"path"],guest[@"uuid"])) return YES;
         return Fail(error,@"系统窗口暂不可激活，请从系统多任务切回。");
     }
-    if(![self usesAdaptiveSwitcher] && ![self usesSystemMenu] && [SharedDefaults() integerForKey:@"LCMultitaskMode"]!=0)
-        return Fail(error,@"微珠全屏多任务需要虚拟窗口，请在 LC 多任务设置中选择虚拟窗口；系统模式保留 LC 当前设置。");
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         if(!entry.window || ![entry.bundle isEqual:guest[@"path"]] || ![entry.container isEqual:guest[@"uuid"]]) continue;
         if(![entry.folder isEqual:CanonicalFolder(guest[@"folder"])])
@@ -578,6 +576,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         ((void(*)(id,SEL))objc_msgSend)(entry.window,activate);
         return YES;
     }
+    if(![self usesAdaptiveSwitcher] && ![self usesSystemMenu] && [SharedDefaults() integerForKey:@"LCMultitaskMode"]!=0)
+        return Fail(error,@"侧边栏全屏多任务需要虚拟窗口。可选择自适应布局，或在 Dock 设置中将窗口模式改为虚拟窗口。");
     Class sharedUtils=NSClassFromString(@"LCSharedUtils");
     SEL owner=NSSelectorFromString(@"getContainerUsingLCSchemeWithFolderName:");
     if(![sharedUtils respondsToSelector:owner]) return Fail(error,@"当前 LC 无法检查容器占用状态，请使用 LC 原入口启动。");
