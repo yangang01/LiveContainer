@@ -105,11 +105,12 @@
     }];
     [_extension beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *identifier) {
         if(identifier) {
-            [MultitaskManager registerMultitaskContainerWithContainer:self.dataUUID];
             self.identifier = identifier;
             self.pid = [self.extension pidForRequestIdentifier:self.identifier];
-            [delegate appSceneVC:self didInitializeWithError:nil];
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (self.isAppTerminationCleanUpCalled) return;
+                [MultitaskManager registerMultitaskContainerWithContainer:self.dataUUID];
+                [delegate appSceneVC:self didInitializeWithError:nil];
                 [self setUpAppPresenter];
             });
         } else {

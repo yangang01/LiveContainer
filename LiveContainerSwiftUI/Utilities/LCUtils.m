@@ -78,7 +78,13 @@
             }
         }
         
-        UIViewController *rootVC = ((UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject).keyWindow.rootViewController;
+        UIViewController *rootVC = [[MultitaskDockManager shared] prepareVirtualWindowHost];
+        if (!rootVC) {
+            NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError
+                                             userInfo:@{NSLocalizedDescriptionKey: @"No active LiveContainer window."}];
+            if (completionHandler) completionHandler(nil, error);
+            return;
+        }
         DecoratedAppSceneViewController *launcherView = [[DecoratedAppSceneViewController alloc] initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC];
         // Wire PID callback
         launcherView.pidAvailableHandler = completionHandler;

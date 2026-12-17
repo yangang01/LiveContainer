@@ -5,31 +5,34 @@
 //  Created by s s on 2026/3/20.
 //
 
+import Combine
+
+extension Notification.Name {
+    static let endMultitaskSession = Notification.Name("LCEndMultitaskSession")
+}
+
 enum MultitaskMode : Int {
     case virtualWindow = 0
     case nativeWindow = 1
 }
 
-@objc class MultitaskManager : NSObject {
-    static private var usingMultitaskContainers : [String] = []
-    
+@objc class MultitaskManager: NSObject, ObservableObject {
+    static let shared = MultitaskManager()
+    @Published private var usingMultitaskContainers: Set<String> = []
+
     @objc class func registerMultitaskContainer(container: String) {
-        usingMultitaskContainers.append(container)
+        shared.usingMultitaskContainers.insert(container)
     }
-    
+
     @objc class func unregisterMultitaskContainer(container: String) {
-        usingMultitaskContainers.removeAll(where: { c in
-            return c == container
-        })
+        shared.usingMultitaskContainers.remove(container)
     }
-    
+
     @objc class func isUsing(container: String) -> Bool {
-        return usingMultitaskContainers.contains { c in
-            return c == container
-        }
+        shared.usingMultitaskContainers.contains(container)
     }
-    
+
     @objc class func isMultitasking() -> Bool {
-        return usingMultitaskContainers.count > 0
+        !shared.usingMultitaskContainers.isEmpty
     }
 }
