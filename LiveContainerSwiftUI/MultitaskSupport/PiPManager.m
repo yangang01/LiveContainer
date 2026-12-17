@@ -121,7 +121,7 @@ static PiPManager* sharedInstance = nil;
     [self.displayingVC.view insertSubview:self.displayingVC.contentView atIndex:0];
     [self.displayingVC setBackgroundNotificationEnabled:true];
     // resize if needed (eg orientation differs)
-    [self.displayingDecoratedVC updateVerticalConstraints];
+    [self.displayingDecoratedVC refreshGuestSafeArea];
     
     self.pipVideoCallContentView.transform = CGAffineTransformIdentity;
     if([NSUserDefaults.lcSharedDefaults boolForKey:@"LCAutoEndPiP"]) {
