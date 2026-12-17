@@ -126,7 +126,17 @@ struct LCFloatingReturnButtonView: View {
 /// Optional button over LiveContainer's own UI (off by default). Tap goes
 /// to the apps tab; drag repositions and snaps to an edge, sharing the
 /// position with the guest-side button.
+struct LCFloatingReturnAvailability: DynamicProperty {
+    @AppStorage("LCLaunchInMultitaskMode") private var autoLaunchMultitask = false
+    @ObservedObject private var multitaskManager = MultitaskManager.shared
+
+    var isSuppressed: Bool {
+        autoLaunchMultitask || MultitaskManager.isMultitasking()
+    }
+}
+
 struct LCFloatingReturnHostOverlay: View {
+    private var availability = LCFloatingReturnAvailability()
     @EnvironmentObject private var sharedModel: SharedModel
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault)
     private var enabled = true
@@ -149,7 +159,7 @@ struct LCFloatingReturnHostOverlay: View {
     @State private var dragging = false
 
     var body: some View {
-        if enabled && showInHost {
+        if enabled && showInHost && !availability.isSuppressed {
             GeometryReader { geometry in
                 let style = LCFloatingReturnStyle(rawValue: styleRaw) ?? .capsule
                 let size = style.size(scale: scale)
@@ -203,6 +213,7 @@ struct LCFloatingReturnHostOverlay: View {
 // MARK: - Settings page
 
 struct LCFloatingReturnSettingsView: View {
+    private var availability = LCFloatingReturnAvailability()
     @EnvironmentObject private var sharedModel: SharedModel
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault)
     private var enabled = true
@@ -231,15 +242,18 @@ struct LCFloatingReturnSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: $enabled) {
+                Toggle(isOn: availability.isSuppressed ? .constant(false) : $enabled) {
                     Text("lc.floatingReturn.enabled".loc)
                 }
-                Toggle(isOn: $showInHost) {
+                .disabled(availability.isSuppressed)
+                Toggle(isOn: availability.isSuppressed ? .constant(false) : $showInHost) {
                     Text("lc.floatingReturn.showInHost".loc)
                 }
-                .disabled(!enabled)
+                .disabled(!enabled || availability.isSuppressed)
             } footer: {
-                Text("lc.floatingReturn.desc".loc)
+                Text(availability.isSuppressed
+                     ? "lc.floatingReturn.suppressedByMultitask".loc
+                     : "lc.floatingReturn.desc".loc)
             }
 
             Section {

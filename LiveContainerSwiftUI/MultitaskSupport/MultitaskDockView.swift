@@ -131,6 +131,7 @@ class AppInfoProvider {
     @objc public static let shared = MultitaskDockManager()
     
     @Published var apps: [DockAppModel] = []
+    @Published private(set) var activeAppUUID: String?
     @Published var isVisible: Bool = false
     @Published @objc var isCollapsed: Bool = false
     @Published var isDockHidden: Bool = false
@@ -425,6 +426,11 @@ class AppInfoProvider {
     
     @objc public func removeRunningApp(_ appUUID: String) {
         apps.removeAll { $0.appUUID == appUUID }
+        if activeAppUUID == appUUID {
+            activeAppUUID = windowHostingView.subviews.reversed().lazy.compactMap { view in
+                self.apps.first { $0.view === view }?.appUUID
+            }.first
+        }
         if apps.isEmpty {
             returnToContainer()
             hideDock()
@@ -440,6 +446,7 @@ class AppInfoProvider {
 
     func returnToContainer() {
         windowHostingView.isHidden = true
+        activeAppUUID = nil
     }
 
     private func showDock() {
@@ -549,6 +556,7 @@ class AppInfoProvider {
         passURLSchemeToView(view)
         windowHostingView.bringSubviewToFront(view)
         windowHostingView.isHidden = false
+        activeAppUUID = uuid
         return true
     }
 
@@ -572,6 +580,7 @@ class AppInfoProvider {
         let appModel = DockAppModel(appName: appName, appUUID: appUUID, appInfo: appInfo, view: view)
         
         apps.append(appModel)
+        activeAppUUID = appUUID
         if apps.count == 1 {
             showDock()
         } else if isVisible {
@@ -942,6 +951,10 @@ struct AppIconView: View {
         return dockManager.adaptiveIconSize
     }
     
+    private var isActive: Bool {
+        dockManager.activeAppUUID == app.appUUID
+    }
+
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Button {
@@ -963,20 +976,31 @@ struct AppIconView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(app.appName))
+            .accessibilityAddTraits(isActive ? .isSelected : [])
 
             Button(role: .destructive) {
                 dockManager.closeApp(app)
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 19, height: 19)
-                    .background(Color.red, in: Circle())
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 16, height: 16)
+                    .background(.regularMaterial, in: Circle())
+                    .overlay { Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5) }
+                    .padding(3)
                     .frame(width: 28, height: 28, alignment: .topTrailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("\("lc.common.close".loc) \(app.appName)"))
+        }
+        .overlay(alignment: .bottomLeading) {
+            if isActive {
+                ActiveAppDot()
+                    .padding(4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
         .onAppear { loadAppIcon() }
@@ -1011,6 +1035,21 @@ struct AppIconView: View {
                 }
             }
         }
+    }
+}
+
+private struct ActiveAppDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(Color(red: 0.64, green: 0.92, blue: 0.69))
+            .overlay { Circle().strokeBorder(.black.opacity(0.28), lineWidth: 0.75) }
+            .frame(width: 7, height: 7)
+            .opacity(reduceMotion || !pulse ? 1 : 0.65)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.15).repeatForever(), value: pulse)
+            .onAppear { pulse = true }
     }
 }
 

@@ -33901,6 +33901,28 @@
           }
         }
       },
+    "lc.floatingReturn.suppressedByMultitask" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating Return is automatically hidden while multitasking is enabled or an app is running in multitask mode."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启自动多任务或有多任务应用运行时，悬浮返回会自动隐藏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟自動多工或有多工 App 執行時，浮動返回按鈕會自動隱藏。"
+          }
+        }
+      }
+    },
     "lc.floatingReturn.title" : {
       "extractionState" : "manual",
       "localizations" : {

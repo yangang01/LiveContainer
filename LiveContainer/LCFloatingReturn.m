@@ -222,7 +222,8 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
 - (BOOL)shouldShow {
     // Guest processes only; the host UI overlay is handled by the app
     // itself, and the built-in SideStore keeps its own navigation.
-    if (!NSUserDefaults.lcGuestAppId || NSUserDefaults.isSideStore) return NO;
+    if (!NSUserDefaults.lcGuestAppId || NSUserDefaults.isSideStore || NSUserDefaults.isLiveProcess) return NO;
+    if ([NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchInMultitaskMode"]) return NO;
     if (!FRBoolPref(kFRKeyEnabled, YES)) return NO;
     // Per-app exclusions are stored by bundle folder name; apps installed
     // later show by default.
