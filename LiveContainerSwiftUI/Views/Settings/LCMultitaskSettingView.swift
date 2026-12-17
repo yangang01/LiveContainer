@@ -30,6 +30,11 @@ struct LCMultitaskSettingView: View {
                 Toggle(isOn: $launchInMultitaskMode) {
                     Text("lc.settings.autoLaunchInMultitaskMode".loc)
                 }
+                .onChange(of: launchInMultitaskMode) { enabled in
+                    if !enabled {
+                        NotificationCenter.default.post(name: .endMultitaskSession, object: nil)
+                    }
+                }
                 
                 if multitaskMode == .virtualWindow {
                     Toggle(isOn: $skipTerminatedScreen) {

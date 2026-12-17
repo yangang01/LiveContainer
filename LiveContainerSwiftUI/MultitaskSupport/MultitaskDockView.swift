@@ -283,6 +283,7 @@ class AppInfoProvider {
         super.init()
         keyWindow!.rootViewController!.view.subviews.first!.addSubview(self.windowHostingView)
         setupDockView()
+        NotificationCenter.default.addObserver(self, selector: #selector(endSession), name: .endMultitaskSession, object: nil)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(userDefaultsDidChange),
@@ -436,6 +437,14 @@ class AppInfoProvider {
             hideDock()
         } else if isVisible {
             updateDockFrame()
+        }
+    }
+
+    @objc private func endSession() {
+        returnToContainer()
+        hideDock()
+        for app in apps {
+            closeApp(app)
         }
     }
 

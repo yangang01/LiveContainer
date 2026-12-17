@@ -7,6 +7,10 @@
 
 import Combine
 
+extension Notification.Name {
+    static let endMultitaskSession = Notification.Name("LCEndMultitaskSession")
+}
+
 enum MultitaskMode : Int {
     case virtualWindow = 0
     case nativeWindow = 1

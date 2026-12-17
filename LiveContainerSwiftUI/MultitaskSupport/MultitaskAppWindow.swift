@@ -139,6 +139,16 @@ struct MultitaskAppWindow: View {
     }
     
     var body: some View {
+        windowContent
+            .onReceive(NotificationCenter.default.publisher(for: .endMultitaskSession)) { _ in
+                if let appInfo {
+                    MultitaskWindowManager.appDict.removeValue(forKey: appInfo.dataUUID)
+                    requestSceneDestruction(isManual: true)
+                }
+            }
+    }
+
+    @ViewBuilder private var windowContent: some View {
         let isVirtualWindowMode = multitaskMode == .virtualWindow
         if show, let appInfo {
             GeometryReader { geometry in
