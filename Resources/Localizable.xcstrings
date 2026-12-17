@@ -19331,28 +19331,6 @@
         }
       }
     },
-    "lc.multitask.closeAction" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close App"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭应用"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉 App"
-          }
-        }
-      }
-    },
     "lc.multitask.closeApp" : {
       "localizations" : {
         "en" : {

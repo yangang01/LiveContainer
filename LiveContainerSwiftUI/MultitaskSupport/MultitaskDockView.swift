@@ -954,7 +954,10 @@ struct AppIconView: View {
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @LCDarkModeIcon var darkModeIcon: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var iconRequest = UUID()
+
+    private var darkModeIcon: Bool { colorScheme == .dark }
     
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
@@ -1000,7 +1003,15 @@ struct AppIconView: View {
             Button(role: .destructive) {
                 dockManager.closeApp(app)
             } label: {
-                Label("lc.multitask.closeAction".loc, systemImage: "xmark")
+                let name = app.appName
+                let visibleName = name.count > 16 ? String(name.prefix(15)) + "…" : name
+                Label {
+                    Text(String.localizedStringWithFormat("lc.multitask.closeApp".loc, visibleName))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } icon: {
+                    Image(systemName: "xmark")
+                }
             }
         }
         .accessibilityLabel(Text(app.appName))
@@ -1014,6 +1025,9 @@ struct AppIconView: View {
     }
 
     private func loadAppIcon() {
+        let request = UUID()
+        iconRequest = request
+        let darkModeIcon = self.darkModeIcon
         let cacheKey = "\(app.appName)_\(app.appUUID)_\(darkModeIcon ? "dark" : "light")"
         
         if let cachedIcon = IconCacheManager.shared.getIcon(for: cacheKey) {
@@ -1022,6 +1036,8 @@ struct AppIconView: View {
             return
         }
         
+        appIcon = nil
+        isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
             var finalIcon: UIImage?
             
@@ -1034,11 +1050,12 @@ struct AppIconView: View {
             }
             
             DispatchQueue.main.async {
-                self.isLoading = false
                 if let icon = finalIcon {
-                    self.appIcon = icon
                     IconCacheManager.shared.setIcon(icon, for: cacheKey)
                 }
+                guard self.iconRequest == request else { return }
+                self.appIcon = finalIcon
+                self.isLoading = false
             }
         }
     }
