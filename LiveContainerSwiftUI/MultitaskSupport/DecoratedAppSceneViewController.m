@@ -335,11 +335,8 @@
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
+    [MultitaskDockManager.shared removeRunningApp:self.dataUUID];
     if(isManual || skipTerminationScreen) {
-        
-        MultitaskDockManager *dock = [MultitaskDockManager shared];
-        [dock removeRunningApp:self.dataUUID];
-        
         if(self.skipTerminationAnimation || LCOrbitFloatingMenuSettingsActive() ||
            self.view.hidden || self.view.alpha <= 0.01 || self.view.superview.hidden || !self.view.window) {
             [self.view.layer removeAllAnimations];

@@ -263,6 +263,8 @@ int main(void) {
         Expect(![bridge isCurrentGuest:namesake],@"same bundle and container in another scope is not the active guest");
         Expect(![bridge launchGuest:namesake error:&error] && Launches==2,@"same-name scope conflict cannot reuse the wrong guest process");
         Expect([bridge launchGuest:b error:&error] && Launches==3,@"next app can start without terminating current");
+        OrbitWindow *oldB=[OrbitWindow new];
+        [bridge recordWindow:oldB bundle:@"B.app" container:@"b"];
         OrbitWindow *wb=[OrbitWindow new]; wb.running=YES;
         [bridge recordWindow:wb bundle:@"B.app" container:@"b"];
         [bridge didActivateWindow:wb]; Pending(@456,nil); Pending=nil;
@@ -273,7 +275,7 @@ int main(void) {
             [bridge requestMenu];
             Expect(menuRequests==before,@"native menu mode does not open a hidden bead menu");
             Expect([bridge launchGuest:b error:&error] && Launches==3 && [bridge isCurrentGuest:b],
-                @"native menu mode reuses running tasks without classic restart");
+                @"activation skips an exited window with the same identity and reuses the running task");
             Expect(wa.running && wb.running,@"menu changes keep every guest process alive");
             LCOrbitBeginFloatingMenuSettings(YES);
             Expect([bridge setUseSystemMenu:NO error:&error] && [bridge runningTasks].count==2 &&
@@ -314,7 +316,7 @@ int main(void) {
                 @"close rejects different-scope name collision");
             NSUInteger refreshBeforeClose=ConfigRefreshes;
             Expect([bridge closeGuest:b error:&error] && !wb.running && wa.running && [bridge isCurrentGuest:a],
-                @"close background B does not switch or terminate active A");
+                @"close skips an exited window with the same identity and leaves active A alone");
             Expect(![bridge closeGuest:b error:&error],@"stale close cannot target another window");
             [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.05]];
             Expect(ConfigRefreshes>refreshBeforeClose,@"task termination refreshes running-app close badges without switching");
@@ -322,6 +324,7 @@ int main(void) {
             [bridge didActivateWindow:wa];
         }
 
+        [bridge forgetWindow:oldB];
         Expect([bridge respondsToSelector:@selector(closeCurrentGuest)] && [bridge closeCurrentGuest] && !wa.running && wb.running,@"close current uses LC lifecycle and preserves other tasks");
         [bridge showHome];
         Expect(wb.hidden && wb.running && [bridge activeWindow]==nil,@"home hides remaining windows without ending guest state");

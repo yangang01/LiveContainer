@@ -505,7 +505,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         id window=entry.window;
         if(!window || ![entry.bundle isEqual:guest[@"path"]] ||
-           ![entry.container isEqual:guest[@"uuid"]] || ![entry.folder isEqual:folder]) continue;
+           ![entry.container isEqual:guest[@"uuid"]] || ![entry.folder isEqual:folder] || entry.closing) continue;
         id scene=Call(window,@"appSceneVC");
         SEL isRunning=NSSelectorFromString(@"isAppRunning");
         if([scene respondsToSelector:isRunning] &&
@@ -529,14 +529,13 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         id window=entry.window;
         if(!window || ![entry.bundle isEqual:guest[@"path"]] ||
-           ![entry.container isEqual:guest[@"uuid"]] || ![entry.folder isEqual:folder]) continue;
+            ![entry.container isEqual:guest[@"uuid"]] || ![entry.folder isEqual:folder] || entry.closing) continue;
         // Never substitute the active task if this target has already exited.
         id scene=Call(window,@"appSceneVC");
         SEL isRunning=NSSelectorFromString(@"isAppRunning"), close=NSSelectorFromString(@"closeWindow");
-        if(entry.closing) return Fail(error,@"应用正在关闭，请稍后重试。");
         if(![scene respondsToSelector:isRunning] ||
            !((BOOL(*)(id,SEL))objc_msgSend)(scene,isRunning) ||
-           ![window respondsToSelector:close]) break;
+           ![window respondsToSelector:close]) continue;
         entry.closing=YES;
         ((void(*)(id,SEL))objc_msgSend)(window,close);
         return YES;
@@ -564,18 +563,26 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
         if([manager respondsToSelector:activate] && ((BOOL(*)(id,SEL,id,id))objc_msgSend)(manager,activate,guest[@"path"],guest[@"uuid"])) return YES;
         return Fail(error,@"系统窗口暂不可激活，请从系统多任务切回。");
     }
+    NSString *unavailableWindow=nil;
     for(LCOrbitTaskWindow *entry in [TaskWindows copy]) {
         if(!entry.window || ![entry.bundle isEqual:guest[@"path"]] || ![entry.container isEqual:guest[@"uuid"]]) continue;
         if(![entry.folder isEqual:CanonicalFolder(guest[@"folder"])])
             return Fail(error,@"同名容器已有其他作用域的任务，请从 LC 原入口处理。");
-        if(entry.closing) return Fail(error,@"应用正在关闭，请稍后重试。");
+        if(entry.closing) {
+            unavailableWindow=@"应用正在关闭，请稍后重试。";
+            continue;
+        }
         id scene=Call(entry.window,@"appSceneVC");
         SEL running=NSSelectorFromString(@"isAppRunning"), activate=NSSelectorFromString(@"orbit_activate");
         if(![scene respondsToSelector:running] || !((BOOL(*)(id,SEL))objc_msgSend)(scene,running) ||
-           ![entry.window respondsToSelector:activate]) return Fail(error,@"应用窗口尚未就绪，请稍后再试。");
+           ![entry.window respondsToSelector:activate]) {
+            if(!unavailableWindow) unavailableWindow=@"应用窗口尚未就绪，请稍后再试。";
+            continue;
+        }
         ((void(*)(id,SEL))objc_msgSend)(entry.window,activate);
         return YES;
     }
+    if(unavailableWindow) return Fail(error,unavailableWindow);
     if(![self usesAdaptiveSwitcher] && ![self usesSystemMenu] && [SharedDefaults() integerForKey:@"LCMultitaskMode"]!=0)
         return Fail(error,@"侧边栏全屏多任务需要虚拟窗口。可选择自适应布局，或在 Dock 设置中将窗口模式改为虚拟窗口。");
     Class sharedUtils=NSClassFromString(@"LCSharedUtils");

@@ -119,6 +119,7 @@ static IMP OriginalPiPStarting;
 static IMP OriginalWindowDidAddSubview;
 static __weak UIView *NativeDockSurface;
 static char DockVisibilityKey;
+static char ExitedWindowKey;
 static IMP OriginalSceneSettings, OriginalPresenter;
 static IMP OriginalFinalSettings;
 static BOOL LegacyFinalHookOmitted;
@@ -844,22 +845,16 @@ static void Layout(UIViewController *window,SEL selector) {
     }
 }
 static void Exited(UIViewController *window,SEL selector,id scene) {
+    objc_setAssociatedObject(window,&ExitedWindowKey,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if([LCOrbitTaskSwitcher isPresentingWindow:window]) [LCOrbitTaskSwitcher dismiss];
     BOOL managed=Fullscreen();
     ((void(*)(id,SEL,id))OriginalExit)(window,selector,scene);
-    if(![(id)scene isAppRunning]) {
-        [LCOrbitMultitask forgetWindow:window];
-        if(managed) {
-            SetVisible(window,selector,NO);
-            NSString *container=[(id)scene dataUUID];
-            SEL remove=NSSelectorFromString(@"removeRunningApp:");
-            id dock=Dock();
-            if(container.length && [dock respondsToSelector:remove])
-                ((void(*)(id,SEL,id))objc_msgSend)(dock,remove,container);
-            [window.view removeFromSuperview];
-            [window willMoveToParentViewController:nil];
-            [window removeFromParentViewController];
-        }
+    [LCOrbitMultitask forgetWindow:window];
+    if(managed && ![(id)scene isAppRunning]) {
+        SetVisible(window,selector,NO);
+        [window.view removeFromSuperview];
+        [window willMoveToParentViewController:nil];
+        [window removeFromParentViewController];
     }
 }
 static void Initialized(UIViewController *window,SEL selector,id scene,NSError *error) {
@@ -985,6 +980,7 @@ static void InstallFinalSceneHook(void) {
 static void FindWindows(UIViewController *controller,NSMutableSet *found) {
     if(!controller || [found containsObject:controller]) return;
     if([controller isKindOfClass:WindowClass]) {
+        if(objc_getAssociatedObject(controller,&ExitedWindowKey)) return;
         [found addObject:controller];
         id scene=SceneController(controller);
         NSString *bundle=[scene bundleId],*container=[scene dataUUID];
