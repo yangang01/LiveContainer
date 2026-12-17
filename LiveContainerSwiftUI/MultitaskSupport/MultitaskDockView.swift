@@ -955,52 +955,49 @@ struct AppIconView: View {
         dockManager.activeAppUUID == app.appUUID
     }
 
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Button {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
-            } label: {
-                Group {
-                    if isLoading && appIcon == nil {
-                        LoadingIconView()
-                    } else if let icon = appIcon {
-                        IconImageView(icon: icon)
-                    } else {
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.gray.opacity(0.3))
-                    }
-                }
-                .frame(width: iconSize, height: iconSize)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(app.appName))
-            .accessibilityAddTraits(isActive ? .isSelected : [])
+    private var closeTitle: String {
+        String.localizedStringWithFormat("lc.multitask.closeApp".loc, app.appName)
+    }
 
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
+        } label: {
+            Group {
+                if isLoading && appIcon == nil {
+                    LoadingIconView()
+                } else if let icon = appIcon {
+                    IconImageView(icon: icon)
+                } else {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(Color.gray.opacity(0.3))
+                }
+            }
+            .frame(width: iconSize, height: iconSize)
+            .overlay(alignment: .bottomLeading) {
+                if isActive {
+                    ActiveAppDot()
+                        .padding(4)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: iconSize * 0.22, style: .continuous))
+        .contextMenu {
             Button(role: .destructive) {
                 dockManager.closeApp(app)
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 16, height: 16)
-                    .background(.regularMaterial, in: Circle())
-                    .overlay { Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5) }
-                    .padding(3)
-                    .frame(width: 28, height: 28, alignment: .topTrailing)
-                    .contentShape(Rectangle())
+                Label(closeTitle, systemImage: "xmark.circle")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("\("lc.common.close".loc) \(app.appName)"))
         }
-        .overlay(alignment: .bottomLeading) {
-            if isActive {
-                ActiveAppDot()
-                    .padding(4)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+        .accessibilityLabel(Text(app.appName))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityAction(named: Text(closeTitle)) {
+            dockManager.closeApp(app)
         }
         .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
         .onAppear { loadAppIcon() }
