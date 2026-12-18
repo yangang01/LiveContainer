@@ -99,14 +99,42 @@
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];
         }
     } else {
-        UILabel *label = [[UILabel alloc] initWithFrame:self.view.bounds];
-        label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        label.lineBreakMode = NSLineBreakByWordWrapping;
+        UILabel *label = [UILabel new];
         label.numberOfLines = 0;
-        label.text = NSLocalizedString(@"lc.multitaskAppWindow.appTerminated", @"");
+        label.text = [NSString stringWithFormat:@"%@\n%@", self.title, @"lc.multitaskAppWindow.appTerminated".loc];
         label.textAlignment = NSTextAlignmentCenter;
-        [self.view insertSubview:label atIndex:0];
+        UIButton *reopen = [UIButton buttonWithType:UIButtonTypeSystem];
+        [reopen setTitle:@"lc.multitask.reopen".loc forState:UIControlStateNormal];
+        [reopen addTarget:self action:@selector(reopenGuest) forControlEvents:UIControlEventTouchUpInside];
+        UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+        [back setTitle:@"lc.multitask.returnToContainer".loc forState:UIControlStateNormal];
+        [back addTarget:self action:@selector(leaveEndedGuest) forControlEvents:UIControlEventTouchUpInside];
+        UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[label, reopen, back]];
+        actions.axis = UILayoutConstraintAxisVertical;
+        actions.spacing = 12;
+        actions.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:actions];
+        [NSLayoutConstraint activateConstraints:@[
+            [actions.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+            [actions.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+            [actions.widthAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.widthAnchor]
+        ]];
     }
+}
+
+- (void)leaveEndedGuest {
+    [MultitaskDockManager.shared returnToAppList];
+    [self closeWindow];
+}
+
+- (void)reopenGuest {
+    NSString *bundle = self.appSceneVC.bundleId;
+    NSString *container = self.dataUUID;
+    UIViewController *presenter = self.parentViewController;
+    [self leaveEndedGuest];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [MultitaskRelaunchManager reopenBundle:bundle container:container presenter:presenter];
+    });
 }
 
 - (void)removeGuestView {

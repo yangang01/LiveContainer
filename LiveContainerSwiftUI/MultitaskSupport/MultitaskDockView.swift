@@ -714,6 +714,11 @@ class AppInfoProvider {
         }
     }
 
+    @objc func returnToAppList() {
+        DataManager.shared.model.selectedTab = .apps
+        returnToContainer()
+    }
+
     func returnToContainer() {
         windowHostingView.isHidden = true
         syncActiveApp()

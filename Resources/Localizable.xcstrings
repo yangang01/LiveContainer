@@ -19743,6 +19743,28 @@
       }
     }
   },
+  "lc.multitask.reopen": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Reopen"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "重新打开"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "重新開啟"
+        }
+      }
+    }
+  },
     "lc.multitask.returnToContainer" : {
       "localizations" : {
         "en" : {
