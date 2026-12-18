@@ -26,6 +26,7 @@
 - 软件源三分类：按源分组 / 平铺 / 可更新；应用详情页；支持添加 GitHub 仓库作为源；图标缓存
 - 下载改为图标进度样式
 - 模块可从 IPA 与已安装应用提取
+- 内置悬浮返回按钮，设置在软件设置里
 - 设置重新分类
 
 ## 系统要求
@@ -45,6 +46,7 @@
 
 - [LiveContainer](https://github.com/LiveContainer/LiveContainer) 上游项目及全部贡献者
 - [RyukSign](https://github.com/faroukbmiled/RyukSign)：软件源界面参考
+- [LC-Floating-Return](https://github.com/LinkPass888/LC-Floating-Return)：悬浮返回按钮原项目，现已内置
 
 ## 许可证
 

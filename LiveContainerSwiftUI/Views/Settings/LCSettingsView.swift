@@ -55,6 +55,8 @@ struct LCSettingsView: View {
     @AppStorage("LCDefaultOverwriteInstall", store: LCUtils.appGroupUserDefault) var defaultOverwriteInstall = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
+    private var floatingReturnAvailability = LCFloatingReturnAvailability()
+    @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
     @AppStorage(LCIconAppearanceMode.legacyStorageKey, store: LCUtils.appGroupUserDefault) var legacyDarkModeIcon = false
     @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) var homeBackgroundLightFile: String = ""
@@ -134,6 +136,16 @@ struct LCSettingsView: View {
                         Toggle(isOn: $tabBarMinimizeOnScroll) {
                             Text("lc.settings.tabBarMinimize".loc)
                         }
+                    }
+                    NavigationLink {
+                        LCFloatingReturnSettingsView()
+                    } label: {
+                        categoryRow(
+                            title: "lc.floatingReturn.title".loc,
+                            summary: floatingReturnEnabled && !floatingReturnAvailability.isSuppressed
+                                ? "lc.floatingReturn.on".loc
+                                : "lc.floatingReturn.off".loc
+                        )
                     }
 
                 } header: {
