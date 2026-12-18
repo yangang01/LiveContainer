@@ -7,7 +7,9 @@
   <p><i>在容器内运行 iOS 应用，无需真正安装。</i></p>
 </div>
 
-本分支（`codex/linkpass-dock`）基于 [LinkPass888/LiveContainer](https://github.com/LinkPass888/LiveContainer)，保留原版悬浮返回按钮，并改进全屏多任务 Dock。早期自定义的「微珠」模块已从本分支移除，旧版微珠开关不会影响 Dock。软件内部版本号沿用上游。
+**本项目基于 [LinkPass888/LiveContainer](https://github.com/LinkPass888/LiveContainer) 二次开发。** 应用网格、软件源界面和原版悬浮返回按钮均沿用 LinkPass888 版本。本仓库在此基础上改进全屏多任务 Dock 的手势、任务切换和后台恢复体验。
+
+早期自定义的「微珠」模块已移除，旧版微珠开关不会影响 Dock。软件内部版本号沿用上游。
 
 > [!CAUTION]
 > 所有应用都安装在 LiveContainer 容器内运行，容器能访问其中应用的数据，包括钥匙串与登录凭证。请只从本仓库的 Releases 下载，不要使用来路不明的第三方构建。
@@ -50,7 +52,8 @@
 
 ## 致谢
 
-- [LiveContainer](https://github.com/LiveContainer/LiveContainer) 上游项目及全部贡献者
+- 感谢 [LinkPass888/LiveContainer](https://github.com/LinkPass888/LiveContainer) 的作者和贡献者，本仓库以该版本为直接开发基础。
+- 感谢 [LiveContainer/LiveContainer](https://github.com/LiveContainer/LiveContainer) 原始上游项目及其贡献者提供容器运行能力。
 - [RyukSign](https://github.com/faroukbmiled/RyukSign)：软件源界面参考
 - [LC-Floating-Return](https://github.com/LinkPass888/LC-Floating-Return)：悬浮返回按钮原项目，现已内置
 
