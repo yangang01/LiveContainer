@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import Combine
+import OSLog
 
 // MARK: - App Info Provider
 class AppInfoProvider {
@@ -138,6 +139,15 @@ class AppInfoProvider {
     @Published var isDockHidden: Bool = false
     @Published private(set) var isDockOnRight = true
 
+    private var verticalFraction: CGFloat = 0.5
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "LiveContainer", category: "MultitaskDock")
+
+    private func logState(_ event: String) {
+        let host = keyWindow
+        let attached = host != nil && hostingController?.viewIfLoaded?.window === host
+        logger.info("\(event, privacy: .public) tasks=\(self.apps.count) host=\(host != nil) attached=\(attached) tucked=\(self.isDockHidden)")
+    }
+
     var canRevealDock: Bool {
         guard !apps.isEmpty, isDockEnabled() else { return false }
         guard !isDockHidden, isVisible, let dock = hostingController?.viewIfLoaded,
@@ -148,7 +158,7 @@ class AppInfoProvider {
 
     func revealDockFromMenu() {
         guard canRevealDock, dragStart == nil else { return }
-        showDock(animated: false, revealing: true)
+        showDock(animated: false, revealSource: "menu")
     }
 
     @Published var settingsChanged: Bool = false
@@ -167,7 +177,6 @@ class AppInfoProvider {
         static let minCollapsedHeight: CGFloat = 60.0
         static let minCollapsedButtonSize: CGFloat = 44.0
         static let maxCollapsedButtonSize: CGFloat = 80.0
-        static let initialDockShowHeight: CGFloat = 120.0
 
         // MARK: - Margins & Padding
         static let adaptiveWidthVerticalMargin: CGFloat = 20.0
@@ -274,6 +283,12 @@ class AppInfoProvider {
     
     override init() {
         super.init()
+        if let saved = LCUtils.appGroupUserDefault.dictionary(forKey: "LCDockPlacement"),
+           let right = saved["right"] as? Bool, let fraction = saved["vertical"] as? Double,
+           (0...1).contains(fraction) {
+            isDockOnRight = right
+            verticalFraction = CGFloat(fraction)
+        }
         setupDockView()
         NotificationCenter.default.addObserver(
             self,
@@ -335,6 +350,7 @@ class AppInfoProvider {
             hostingController?.view.frame = start.frame
             dragStart = nil
         }
+        if !apps.isEmpty { logState("Restoring Dock after activation") }
         showDock(animated: false)
     }
 
@@ -371,9 +387,7 @@ class AppInfoProvider {
         guard dragStart == nil, let hostingController,
               let keyWindow = hostingController.view.window ?? keyWindow else { return }
 
-        let currentFrame = hostingController.view.frame
-        let onRight = currentFrame.isEmpty || currentFrame.midX > keyWindow.bounds.midX
-        applyDockPosition(onRight: onRight, in: keyWindow, animated: animated)
+        applyDockPosition(onRight: isDockOnRight, in: keyWindow, animated: animated)
     }
 
     private func applyDockPosition(onRight: Bool, in window: UIWindow, animated: Bool) {
@@ -383,7 +397,9 @@ class AppInfoProvider {
         let width = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize / 2) : dockWidth
         let height = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize) : calculateTargetDockHeight(forWidth: width)
         let x = calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
-        let y = calculateTargetY(for: hostingController.view.frame, dockHeight: height, screenHeight: window.bounds.height)
+        let limits = verticalLimits(in: window)
+        let center = limits.lowerBound + verticalFraction * (limits.upperBound - limits.lowerBound)
+        let y = max(limits.lowerBound, min(center - height / 2, limits.upperBound - height))
         let frame = CGRect(x: x, y: y, width: width, height: height)
         hostingController.view.isUserInteractionEnabled = !isDockHidden
         applyNewFrame(frame, for: hostingController, animated: animated)
@@ -405,6 +421,7 @@ class AppInfoProvider {
                 .opacity(0.46)
             let overlay = DockRevealWindow(windowScene: scene, icon: AnyView(icon))
             overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
+            overlay.handle.addTarget(self, action: #selector(handleTouchBegan), for: .touchDown)
             overlay.handle.addTarget(self, action: #selector(showDockFromHidden), for: .touchUpInside)
             overlay.handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handleRevealPan(_:))))
             revealWindow = overlay
@@ -414,13 +431,18 @@ class AppInfoProvider {
         revealWindow.layoutIfNeeded()
         revealWindow.placeHandle(in: window.convert(frame, to: surface),
                                  iconSize: adaptiveIconSize, onRight: onRight)
+        if revealWindow.isHidden { logState("Edge handle presented") }
         revealWindow.isHidden = false
+    }
+
+    @objc private func handleTouchBegan() {
+        logState("Edge handle received touch")
     }
 
     @objc private func handleRevealPan(_ gesture: UIPanGestureRecognizer) {
         guard gesture.state == .changed || gesture.state == .ended else { return }
         let translation = gesture.translation(in: revealWindow)
-        revealDockAfterSwipe(translation, fromRight: isDockOnRight)
+        revealDockAfterSwipe(translation, fromRight: isDockOnRight, source: "handle drag")
     }
 
     // MARK: - Frame Calculation Helpers
@@ -457,17 +479,9 @@ class AppInfoProvider {
 
     }
 
-    private func calculateTargetY(for currentFrame: CGRect, dockHeight: CGFloat, screenHeight: CGFloat) -> CGFloat {
-        let safeAreaMinY = self.safeAreaInsets.top + Constants.dockVerticalMargin
-        let safeAreaMaxY = screenHeight - self.safeAreaInsets.bottom - dockHeight - Constants.dockVerticalMargin
-        
-        if currentFrame.height > 0 {
-            let desiredY = currentFrame.midY - dockHeight / 2
-            return max(safeAreaMinY, min(safeAreaMaxY, desiredY))
-        } else {
-            let safeAreaCenterY = safeAreaMinY + (safeAreaMaxY - safeAreaMinY) / 2
-            return max(safeAreaMinY, min(safeAreaMaxY, safeAreaCenterY - dockHeight / 2))
-        }
+    private func verticalLimits(in window: UIWindow) -> ClosedRange<CGFloat> {
+        let top = window.safeAreaInsets.top + Constants.dockVerticalMargin
+        return top...max(top, window.bounds.height - window.safeAreaInsets.bottom - Constants.dockVerticalMargin)
     }
 
     private func applyNewFrame(_ newFrame: CGRect, for hostingController: UIHostingController<AnyView>, animated: Bool) {
@@ -509,13 +523,21 @@ class AppInfoProvider {
         showDock(animated: true)
     }
 
-    private func showDock(animated: Bool, revealing: Bool = false) {
+    private func showDock(animated: Bool, revealSource: String? = nil) {
         DispatchQueue.main.async {
+            let revealing = revealSource != nil
+            if let revealSource {
+                self.logState("Reveal requested via " + revealSource)
+                if revealSource != "menu", !self.isDockHidden { return }
+            }
             guard self.isDockEnabled(), !self.apps.isEmpty,
                   revealing || self.dragStart == nil, let hostingController = self.hostingController,
                   let keyWindow = self.keyWindow, !keyWindow.isHidden,
                   let scene = keyWindow.windowScene,
-                  scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else { return }
+                  scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else {
+                if revealing || !self.apps.isEmpty { self.logState("Dock presentation unavailable") }
+                return
+            }
 
             if revealing {
                 self.dragStart = nil
@@ -536,23 +558,9 @@ class AppInfoProvider {
             dockView.transform = .identity
             dockView.isHidden = false
 
-            let screenBounds = keyWindow.bounds
-            let currentDockWidth = self.dockWidth
-            let initialHeight = Constants.initialDockShowHeight
-
-            // Reuse the last position when settings temporarily detached the Dock.
-            if hostingController.view.superview !== keyWindow {
-                hostingController.view.transform = .identity
-                hostingController.view.removeFromSuperview()
-                keyWindow.addSubview(hostingController.view)
-                if hostingController.view.frame.isEmpty {
-                    hostingController.view.frame = CGRect(
-                        x: screenBounds.width - currentDockWidth,
-                        y: (screenBounds.height - initialHeight) / 2,
-                        width: currentDockWidth,
-                        height: initialHeight
-                    )
-                }
+            if dockView.superview !== keyWindow {
+                dockView.removeFromSuperview()
+                keyWindow.addSubview(dockView)
             }
 
             keyWindow.bringSubviewToFront(dockView)
@@ -562,6 +570,14 @@ class AppInfoProvider {
             guard animated else {
                 hostingController.view.alpha = 1
                 hostingController.view.transform = .identity
+                if revealing {
+                    if dockView.window === keyWindow && dockView.frame.intersects(keyWindow.bounds) {
+                        self.logState("Dock expanded")
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    } else {
+                        self.logState("Dock outside host")
+                    }
+                }
                 return
             }
 
@@ -703,6 +719,13 @@ class AppInfoProvider {
                 }
             }
 
+            if completed {
+                let limits = verticalLimits(in: window)
+                if abs(translation.y) > abs(translation.x), limits.upperBound > limits.lowerBound {
+                    verticalFraction = min(1, max(0, (dragged.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+                }
+                LCUtils.appGroupUserDefault.set(["right": onRight, "vertical": Double(verticalFraction)] as [String: Any], forKey: "LCDockPlacement")
+            }
             applyDockPosition(onRight: onRight, in: window, animated: true)
             setupEdgeGestureRecognizers()
         default:
@@ -770,10 +793,7 @@ class AppInfoProvider {
     }
     
     @objc public func showDockFromHidden() {
-        DispatchQueue.main.async {
-            guard self.isDockHidden else { return }
-            self.showDock(animated: false, revealing: true)
-        }
+        showDock(animated: false, revealSource: "handle tap")
     }
     
     @objc public func hideDockToSide() {
@@ -809,13 +829,13 @@ class AppInfoProvider {
         }
         
         let translation = gesture.translation(in: gesture.view)
-        revealDockAfterSwipe(translation, fromRight: gesture.edges == .right)
+        revealDockAfterSwipe(translation, fromRight: gesture.edges == .right, source: "edge swipe")
     }
 
-    func revealDockAfterSwipe(_ translation: CGPoint, fromRight: Bool) {
+    func revealDockAfterSwipe(_ translation: CGPoint, fromRight: Bool, source: String) {
         let inward = fromRight ? -translation.x : translation.x
         if inward >= Constants.edgeSwipeThreshold, inward > abs(translation.y) {
-            showDockFromHidden()
+            showDock(animated: false, revealSource: source)
         }
     }
     
