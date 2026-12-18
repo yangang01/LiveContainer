@@ -891,15 +891,22 @@ public struct MultitaskDockSwiftView: View {
 private struct DockReturnButton: View {
     @EnvironmentObject private var dockManager: MultitaskDockManager
 
+    private var taskCountTitle: String {
+        String.localizedStringWithFormat("lc.multitask.taskCount".loc, dockManager.apps.count)
+    }
+
     var body: some View {
         Button(action: dockManager.returnToContainer) {
             ReturnToContainerButtonView()
         }
         .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, ReturnToContainerButtonView.shape)
         .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
         .contextMenu {
             if !dockManager.apps.isEmpty {
-                Button("lc.multitask.closeAllTasks".loc, role: .destructive, action: dockManager.closeAllTasks)
+                Section(taskCountTitle) {
+                    Button("lc.multitask.closeAllTasks".loc, role: .destructive, action: dockManager.closeAllTasks)
+                }
             }
         }
     }
@@ -1012,11 +1019,12 @@ struct CollapseButtonView: View {
 // MARK: - Minimize All Button View
 @available(iOS 16.0, *)
 struct ReturnToContainerButtonView: View {
+    static let shape = RoundedRectangle(cornerRadius: 8)
     @EnvironmentObject var dockManager: MultitaskDockManager
     
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8)
+            Self.shape
                 .fill(Color.gray.opacity(0.8))
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
@@ -1025,8 +1033,8 @@ struct ReturnToContainerButtonView: View {
                 .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .semibold))
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.white.opacity(0.2), lineWidth: 1)
+            Self.shape
+                .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
         )
     }
 }
@@ -1073,6 +1081,10 @@ struct AppIconView: View {
         return dockManager.adaptiveIconSize
     }
     
+    private var iconShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: iconSize * IconImageView.cornerRadiusRatio, style: .continuous)
+    }
+
     private var isActive: Bool {
         dockManager.activeAppUUID == app.appUUID
     }
@@ -1092,11 +1104,10 @@ struct AppIconView: View {
                 } else if let icon = appIcon {
                     IconImageView(icon: icon)
                 } else {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(Color.gray.opacity(0.3))
+                    iconShape.fill(Color.gray.opacity(0.3))
                 }
             }
-            .frame(width: iconSize, height: iconSize)
+            .frame(width: iconSize, height: iconSize, alignment: .center)
             .overlay(alignment: .bottomLeading) {
                 if isActive {
                     ActiveAppDot()
@@ -1105,10 +1116,13 @@ struct AppIconView: View {
                         .accessibilityHidden(true)
                 }
             }
+            .clipShape(iconShape)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: iconSize * 0.22, style: .continuous))
+        // Anchor the system lift to the icon square, without the outer shadow.
+        .frame(width: iconSize, height: iconSize, alignment: .center)
+        .contentShape(.contextMenuPreview, iconShape)
         .contextMenu {
             Button("lc.multitask.closeThisApp".loc, role: .destructive) {
                 dockManager.closeApp(app)
