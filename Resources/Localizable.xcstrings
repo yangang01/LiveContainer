@@ -19331,6 +19331,50 @@
         }
       }
     },
+    "lc.multitask.closeAllTasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close All Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭所有任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉所有任務"
+          }
+        }
+      }
+    },
+    "lc.multitask.confirmCloseAllTasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close all tasks (%lld) and return to LiveContainer?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭全部 %lld 个任务并返回 LiveContainer？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉全部 %lld 個任務並返回 LiveContainer？"
+          }
+        }
+      }
+    },
     "lc.multitask.closeApp" : {
       "localizations" : {
         "en" : {

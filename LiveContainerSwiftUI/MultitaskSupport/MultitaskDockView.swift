@@ -581,6 +581,14 @@ class AppInfoProvider {
         }
     }
 
+    func closeAllTasks(candidateIDs: Set<UUID>) {
+        DataManager.shared.model.selectedTab = .apps
+        returnToContainer()
+        for app in apps where candidateIDs.contains(app.id) {
+            closeApp(app)
+        }
+    }
+
     func closeApp(_ app: DockAppModel) {
         guard apps.contains(where: { $0 === app }) else { return }
         (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
@@ -807,11 +815,7 @@ public struct MultitaskDockSwiftView: View {
                                 .modifier(DockDragHandle(label: "lc.multitask.collapseDock".loc,
                                                          action: dockManager.toggleDockCollapse))
 
-                            Button(action: dockManager.returnToContainer) {
-                                ReturnToContainerButtonView()
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
+                            DockReturnButton()
 
                             ScrollView {
                                 LazyVStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
@@ -858,6 +862,41 @@ public struct MultitaskDockSwiftView: View {
     }
 
     public init() {}
+}
+
+@available(iOS 16.0, *)
+private struct DockReturnButton: View {
+    @EnvironmentObject private var dockManager: MultitaskDockManager
+    @State private var closeCandidateIDs: Set<UUID> = []
+    @State private var showCloseConfirmation = false
+
+    private var confirmationTitle: String {
+        let count = dockManager.apps.filter { closeCandidateIDs.contains($0.id) }.count
+        return String.localizedStringWithFormat("lc.multitask.confirmCloseAllTasks".loc, count)
+    }
+
+    var body: some View {
+        Button(action: dockManager.returnToContainer) {
+            ReturnToContainerButtonView()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
+        .contextMenu {
+            if !dockManager.apps.isEmpty {
+                Button(role: .destructive) {
+                    closeCandidateIDs = Set(dockManager.apps.map(\.id))
+                    showCloseConfirmation = !closeCandidateIDs.isEmpty
+                } label: {
+                    Label("lc.multitask.closeAllTasks".loc, systemImage: "xmark.circle")
+                }
+            }
+        }
+        .confirmationDialog(confirmationTitle, isPresented: $showCloseConfirmation, titleVisibility: .visible) {
+            Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
+                dockManager.closeAllTasks(candidateIDs: closeCandidateIDs)
+            }
+        }
+    }
 }
 
 @available(iOS 16.0, *)
