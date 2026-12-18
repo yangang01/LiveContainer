@@ -275,6 +275,7 @@
         self.view.alpha = 0;
     } completion:^(BOOL finished) {
         self.view.hidden = YES;
+        [MultitaskDockManager.shared taskPresentationChanged];
     }];
 }
 
@@ -378,6 +379,7 @@
         } else {
             self.pid = vc.pid;
             [self updateOriginalFrame];
+            [MultitaskDockManager.shared taskPresentationChanged];
             if (self.pidAvailableHandler) {
                 self.pidAvailableHandler(@(self.pid), nil);
             }

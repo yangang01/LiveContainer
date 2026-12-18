@@ -7902,13 +7902,6 @@ static UIView *FMDockCard(UIStackView *rows) {
     [FMManager shared].orbitContext=context;
     BOOL hostUI=FMHostUI();
     if(hostUI) {
-        if([LCOrbitMultitask isEnabled]) {
-            NSError *error=nil;
-            if(![LCOrbitMultitask setEnabled:YES error:&error]) {
-                [LCOrbitMultitask setEnabled:NO error:nil];
-                FMLog(@"multitask-unavailable",error.localizedDescription);
-            }
-        }
         __weak FMManager *manager=[FMManager shared];
         self.hostTabObserver=[NSNotificationCenter.defaultCenter addObserverForName:@"LCFloatingMenuHostTabChanged"
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -7980,13 +7973,6 @@ static UIView *FMDockCard(UIStackView *rows) {
     if([event isEqualToString:UIApplicationDidReceiveMemoryWarningNotification]) return;
     if(FMHostUI() && ([event isEqualToString:UIApplicationDidBecomeActiveNotification] ||
                     [event isEqualToString:@"orbit.retry"])) {
-        NSError *error=nil;
-        if(![LCOrbitStorage reloadWithError:&error]) FMLog(@"configuration-invalid",error.localizedDescription);
-        if([LCOrbitMultitask isEnabled]) {
-            NSError *hooksError=nil;
-            if(![LCOrbitMultitask installHooksWithError:&hooksError]) FMLog(@"multitask-unavailable",hooksError.localizedDescription);
-        }
-        [LCOrbitMultitask refreshPresentation];
         [manager refreshUI];
         FMSyncSharedTweaks(nil);
     }
@@ -8014,12 +8000,6 @@ static UIView *FMDockCard(UIStackView *rows) {
         self.launchFailureObserver=nil;
     }
     FMManager *manager=[FMManager shared];
-    if(FMHostUI()) {
-        // Core has already persisted module=off. Restore native presentation
-        // without erasing the user's saved multitask/menu preferences.
-        [LCOrbitMultitask refreshPresentation];
-        [LCOrbitMultitask forgetWindow:nil];
-    }
     [manager detachFromScene];
     manager.orbitContext=nil;
 }

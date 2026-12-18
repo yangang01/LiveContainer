@@ -146,8 +146,7 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
 @implementation LCOrbitMultitask
 + (BOOL)isEnabled {
     LCOrbitPreferences *defaults=[LCOrbitStorage preferences];
-    id module=[defaults objectForKey:@"LCOrbit.module.FloatingMenu.enabled"];
-    return [LCOrbitHost isHostUI] && (!module || [module boolValue]) && [defaults boolForKey:EnabledKey];
+    return [LCOrbitHost isHostUI] && [defaults boolForKey:EnabledKey];
 }
 + (BOOL)isManagingWindows {
     return [self isEnabled] && SharedDefaults() &&
@@ -468,6 +467,8 @@ static void FinishLaunch(NSUUID *token,NSNumber *pid,NSError *error) {
     for(id window in [self windows]) SetVisible(window,NO);
     ActiveWindow=nil;
     RefreshAutomaticPiP();
+    [NSNotificationCenter.defaultCenter postNotificationName:LCOrbitMultitaskMenuRequestedNotification
+        object:self userInfo:@{@"expanded":@NO}];
 }
 + (BOOL)isRunningGuest:(NSDictionary *)guest {
     if(!NSThread.isMainThread || ![self isEnabled] || ![guest isKindOfClass:NSDictionary.class] ||

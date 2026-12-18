@@ -7,16 +7,34 @@
 - (void)orbitDidReceiveLifecycleEvent:(NSString *)event;
 - (void)orbitDidReceiveLifecycleEvent:(NSString *)event scene:(UIWindowScene *)scene;
 @end
-static BOOL Enabled=YES, RejectWrites;
+static BOOL Enabled=YES, RejectWrites, MultitaskEnabled;
+static NSUInteger HooksInstalled, PresentationRefreshes;
+static NSString *const EnabledKey=@"LCFloatingMenu.fullscreenMultitask";
 @interface LCOrbitStorage : NSObject @end
+@compatibility_alias LCOrbitPreferences LCOrbitStorage;
 @implementation LCOrbitStorage
++ (id)preferences { return [self new]; }
+- (id)objectForKey:(NSString *)key { return @(Enabled); }
+- (BOOL)boolForKey:(NSString *)key { return [key isEqualToString:EnabledKey] && MultitaskEnabled; }
++ (BOOL)reloadWithError:(NSError **)error { return YES; }
 + (id)objectForKey:(NSString *)key module:(NSString *)module { return @(Enabled); }
 + (void)setObject:(id)value forKey:(NSString *)key module:(NSString *)module { if(!RejectWrites) Enabled=[value boolValue]; }
 @end
 @interface LCOrbitHost : NSObject @end
 @implementation LCOrbitHost
++ (BOOL)isHostUI { return YES; }
 + (id)guestInfo { return nil; }
 + (id)guestIdentifier { return @"fixture"; }
+@end
+@interface LCOrbitLog : NSObject @end
+@implementation LCOrbitLog
++ (void)appendEvent:(NSString *)event details:(NSDictionary *)details kind:(NSString *)kind {}
+@end
+@interface LCOrbitMultitask : NSObject @end
+@implementation LCOrbitMultitask
+#include "multitask-enabled.inc"
++ (BOOL)installHooksWithError:(NSError **)error { HooksInstalled++; return YES; }
++ (void)refreshPresentation { PresentationRefreshes++; }
 @end
 @interface FixtureContext : NSObject
 - (id)events;
@@ -67,6 +85,14 @@ int main(void) { @autoreleasepool {
  Expect(disabled.stops==0 && Enabled,@"failed preference write does not stop a still-enabled module");
  RejectWrites=NO;[disabledCore setModule:@"FloatingMenu" enabled:NO];
  Expect(disabled.stops==1 && !Enabled,@"successful disable stops module exactly once");
+ MultitaskEnabled=YES;
+ [disabledCore refreshHostMultitasking];
+ Expect(!Enabled && [LCOrbitMultitask isEnabled] && HooksInstalled==1 && PresentationRefreshes==1,
+     @"legacy module disabled still installs and refreshes enabled host multitasking");
+ MultitaskEnabled=NO;
+ [disabledCore refreshHostMultitasking];
+ Expect(![LCOrbitMultitask isEnabled] && HooksInstalled==1 && PresentationRefreshes==2,
+     @"multitasking can still be disabled independently");
  printf("Core external configuration lifecycle: %lu assertions, %lu failures\n",Assertions,Failures);
  return Failures?1:0;
 } }

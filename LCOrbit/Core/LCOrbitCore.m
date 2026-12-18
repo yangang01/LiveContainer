@@ -4,6 +4,8 @@
 #import "LCOrbitEventBus.h"
 #import "LCOrbitStorage.h"
 #import "LCOrbitGuestUIKitDiagnostics.h"
+#import "LCOrbitMultitask.h"
+#import "LCOrbitLog.h"
 #import "../SDK/LCOrbitBuiltIn.h"
 #import <objc/message.h>
 
@@ -94,10 +96,27 @@
         [self.context.events publish:@"orbit.guest.lifecycle"
                             payload:@{@"event":event,@"guestID":[LCOrbitHost guestIdentifier]}];
 }
+- (void)refreshHostMultitasking {
+    if(![LCOrbitHost isHostUI]) return;
+    NSError *error=nil;
+    if(![LCOrbitStorage reloadWithError:&error]) {
+        [LCOrbitLog appendEvent:@"configuration-invalid"
+                        details:@{@"error":error.localizedDescription?:@""} kind:@"runtime"];
+    }
+    NSError *hooksError=nil;
+    if([LCOrbitMultitask isEnabled] && ![LCOrbitMultitask installHooksWithError:&hooksError]) {
+        [LCOrbitLog appendEvent:@"multitask-unavailable"
+                        details:@{@"error":hooksError.localizedDescription?:@""} kind:@"runtime"];
+        return;
+    }
+    [LCOrbitMultitask refreshPresentation];
+}
+
 - (void)start {
     NSAssert(NSThread.isMainThread,@"Orbit must start on main thread");
     if(_started) return;
     _started=YES;
+    [self refreshHostMultitasking];
     [self synchronizeModuleStates];
     NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
     for(NSString *name in @[UIApplicationDidBecomeActiveNotification,
@@ -122,6 +141,7 @@
             UIWindowScene *scene=[note.object isKindOfClass:UIWindowScene.class] ?
                 (UIWindowScene *)note.object :
                 ([note.object isKindOfClass:UIWindow.class] ? ((UIWindow *)note.object).windowScene : nil);
+            if([name isEqualToString:UIApplicationDidBecomeActiveNotification]) [core refreshHostMultitasking];
             [core notifyModules:name scene:scene];
         }];
         if(token) [_observers addObject:token];
@@ -129,7 +149,11 @@
     [self notifyModules:@"orbit.bootstrap" scene:nil];
     __weak typeof(self) weakSelf=self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.7*NSEC_PER_SEC)),
-                   dispatch_get_main_queue(),^{ [weakSelf notifyModules:@"orbit.retry" scene:nil]; });
+                   dispatch_get_main_queue(),^{
+        LCOrbitCore *core=weakSelf;
+        [core refreshHostMultitasking];
+        [core notifyModules:@"orbit.retry" scene:nil];
+    });
 }
 @end
 

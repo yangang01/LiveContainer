@@ -297,9 +297,9 @@ int main(void) {
             [bridge setUseSystemMenu:NO error:&error];
             [bridge launchGuest:a error:&error];
             [[LCOrbitStorage preferences] setBool:NO forKey:@"LCOrbit.module.FloatingMenu.enabled"];
-            Expect(![bridge isEnabled] && ![bridge shouldShowFloatingMenu],@"disabled plugin cannot intercept tasks or show bead");
+            Expect([bridge isEnabled] && ![bridge shouldShowFloatingMenu],@"legacy module disabled does not disable the Dock or restore the bead");
             [[LCOrbitStorage preferences] setBool:YES forKey:@"LCOrbit.module.FloatingMenu.enabled"];
-            Expect([bridge isEnabled] && [bridge shouldShowFloatingMenu],@"re-enabling plugin preserves multitask and menu preferences");
+            Expect([bridge isEnabled] && ![bridge shouldShowFloatingMenu],@"re-enabling the legacy module leaves Dock-only multitasking intact");
         }
         Expect(!wa.hidden && wb.hidden && wa.running && wb.running,@"switch shows one window and preserves both processes");
         Expect([bridge isCurrentGuest:a] && ![bridge isCurrentGuest:b],@"active identity follows switched task");

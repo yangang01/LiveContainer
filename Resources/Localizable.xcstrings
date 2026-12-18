@@ -19687,6 +19687,28 @@
       }
     }
   },
+    "lc.multitask.previousSessionEnded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The previous multitasking session ended."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次多任务会话已结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次多工階段已結束"
+          }
+        }
+      }
+    },
     "lc.multitask.returnToContainer" : {
       "localizations" : {
         "en" : {
