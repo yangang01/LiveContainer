@@ -51,7 +51,6 @@ struct LCTabView: View {
                 .tag(LCTabIdentifier.settings)
         }
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)
-        .overlay { LCFloatingReturnHostOverlay() }
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {

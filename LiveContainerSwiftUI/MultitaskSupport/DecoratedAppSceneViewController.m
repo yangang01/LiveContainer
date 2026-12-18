@@ -135,6 +135,7 @@
             }]];
             [rootVC presentViewController:alert animated:YES completion:nil];
         } else {
+            [MultitaskDockManager.shared taskPresentationChanged];
             if (self.isAppTerminationRequested) {
                 [self terminateGuest];
             } else if (self.pidAvailableHandler) {

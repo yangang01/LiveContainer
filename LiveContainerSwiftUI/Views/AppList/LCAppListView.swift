@@ -148,8 +148,22 @@ struct AppReplaceOption : Hashable {
     var appToReplace: LCAppModel?
 }
 
+@available(iOS 16.0, *)
+private struct RevealMultitaskDockMenuItem: View {
+    @ObservedObject private var dock = MultitaskDockManager.shared
+
+    var body: some View {
+        if dock.canRevealDock {
+            Button(action: dock.revealDockFromMenu) {
+                Label("lc.multitask.revealDock".loc, systemImage: "sidebar.right")
+            }
+        }
+    }
+}
+
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var didAppear = false
+    @State private var showEndedMultitaskSession = false
     // ipa choosing stuff
     @State var choosingIPA = false
     @State var errorShow = false
@@ -888,10 +902,27 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 placement: .navigationBarDrawer(displayMode: .automatic)
             )
             .homeNavigationBarMaterial(hasCustomBackground)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showEndedMultitaskSession {
+                    Text("lc.multitask.previousSessionEnded".loc)
+                        .font(.subheadline)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.vertical, 4)
+                        .task {
+                            try? await Task.sleep(nanoseconds: 5_000_000_000)
+                            if !Task.isCancelled { showEndedMultitaskSession = false }
+                        }
+                }
+            }
             .coordinateSpace(name: "scroll")
             .onAppear {
                 if !didAppear {
                     onAppear()
+                }
+                if MultitaskManager.shared.consumeEndedSessionNotice() {
+                    showEndedMultitaskSession = true
                 }
                 // A source install may have claimed the placeholder
                 // before this view ever mounted; pick it up now and
@@ -930,6 +961,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
 
             .navigationTitle("lc.appList.myApps".loc)
+            .onDisappear { showEndedMultitaskSession = false }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if sharedModel.multiLCStatus != 2 {
@@ -986,6 +1018,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         .font(.body.bold())
                     } else {
                     Menu {
+                        if #available(iOS 16.0, *) {
+                            RevealMultitaskDockMenuItem()
+                        }
                         Picker("Sort by", selection: $sharedAppSortManager.appSortType) {
                             ForEach(AppSortType.allCases, id: \.self) { sortType in
                                 Label(sortType.displayName, systemImage: sortType.systemImage)
