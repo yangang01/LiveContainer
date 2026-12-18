@@ -402,7 +402,7 @@ class AppInfoProvider {
             revealWindow?.isHidden = true
             let icon = CollapsedDockView(isHalfExposed: true)
                 .environmentObject(self)
-                .opacity(0.62)
+                .opacity(0.46)
             let overlay = DockRevealWindow(windowScene: scene, icon: AnyView(icon))
             overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
             overlay.handle.addTarget(self, action: #selector(showDockFromHidden), for: .touchUpInside)
@@ -889,18 +889,20 @@ public struct MultitaskDockSwiftView: View {
 
                             DockReturnButton()
 
-                            ScrollView {
-                                LazyVStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
+                            let spacing = MultitaskDockManager.Constants.dockContentSpacing
+                            let iconSize = dockManager.adaptiveIconSize
+                            let listHeight = CGFloat(dockManager.apps.count) * iconSize
+                                + CGFloat(max(0, dockManager.apps.count - 1)) * spacing
+                            let availableHeight = max(0, g.size.height - 2 * (dockManager.contentPadding + iconSize + spacing))
+                            ScrollView(showsIndicators: false) {
+                                LazyVStack(spacing: spacing) {
                                     ForEach(dockManager.apps) { app in
                                         AppIconView(app: app)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
                             }
-                            .frame(maxHeight: max(0, g.size.height - 2 * (
-                                dockManager.contentPadding + dockManager.adaptiveIconSize
-                                + MultitaskDockManager.Constants.dockContentSpacing
-                            )))
+                            .frame(height: min(listHeight, availableHeight))
                         }
                     }
                 }
@@ -1014,11 +1016,6 @@ struct CollapsedDockView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     var isHalfExposed = false
 
-    private var chevronOffset: CGFloat {
-        guard isHalfExposed else { return 0 }
-        return dockManager.adaptiveIconSize / 4 * (dockManager.isDockOnRight ? -1 : 1)
-    }
-    
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8)
@@ -1037,8 +1034,10 @@ struct CollapsedDockView: View {
             Image(systemName: "chevron.up")
                 .foregroundColor(.white)
                 .font(.system(size: dockManager.adaptiveIconSize * (isHalfExposed ? 0.3 : 0.4), weight: .bold))
-                .offset(x: chevronOffset)
-                .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
+                .frame(width: isHalfExposed ? dockManager.adaptiveIconSize / 2 : dockManager.adaptiveIconSize)
+                .frame(width: dockManager.adaptiveIconSize,
+                       alignment: isHalfExposed ? (dockManager.isDockOnRight ? .leading : .trailing) : .center)
+                .shadow(color: .black.opacity(isHalfExposed ? 0 : 0.3), radius: 1, x: 0, y: 1)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
