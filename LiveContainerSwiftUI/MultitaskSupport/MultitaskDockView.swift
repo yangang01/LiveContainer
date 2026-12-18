@@ -137,6 +137,7 @@ class AppInfoProvider {
     @Published @objc var isCollapsed: Bool = false
     @Published var isDockHidden: Bool = false
     @Published private(set) var isDockOnRight = true
+    @Published private(set) var isGuestDisplayed = false
 
     var canRevealDock: Bool {
         guard !apps.isEmpty, isDockEnabled() else { return false }
@@ -321,7 +322,12 @@ class AppInfoProvider {
     }
 
     private func syncActiveApp() {
-        let foreground = windowHostingView.isHidden || windowHostingView.window == nil ? nil :
+        let guestDisplayed = !apps.isEmpty && !windowHostingView.isHidden && windowHostingView.window != nil
+        if isGuestDisplayed != guestDisplayed {
+            isGuestDisplayed = guestDisplayed
+            if isDockHidden { updateDockFrame(animated: false) }
+        }
+        let foreground = !guestDisplayed ? nil :
             windowHostingView.subviews.reversed().lazy.compactMap { view -> String? in
                 guard !view.isHidden, view.alpha > 0.01,
                       let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
@@ -387,7 +393,7 @@ class AppInfoProvider {
         let height = isDockHidden ? Constants.edgeHandleHitSize : calculateTargetDockHeight(forWidth: width)
         let x = calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
         let y = calculateTargetY(for: hostingController.view.frame, dockHeight: height, screenHeight: window.bounds.height)
-        hostingController.view.isUserInteractionEnabled = !(isDockHidden && hidesEdgeHandle)
+        hostingController.view.isUserInteractionEnabled = !isDockHidden || !hidesEdgeHandle || isGuestDisplayed
         applyNewFrame(CGRect(x: x, y: y, width: width, height: height),
                       for: hostingController, animated: animated)
     }
@@ -581,10 +587,12 @@ class AppInfoProvider {
         }
     }
 
-    func closeAllTasks(candidateIDs: Set<UUID>) {
+    func closeAllTasks() {
+        let tasks = apps
+        guard !tasks.isEmpty else { return }
         DataManager.shared.model.selectedTab = .apps
         returnToContainer()
-        for app in apps where candidateIDs.contains(app.id) {
+        for app in tasks {
             closeApp(app)
         }
     }
@@ -607,7 +615,7 @@ class AppInfoProvider {
 
     func returnToContainer() {
         windowHostingView.isHidden = true
-        activeAppUUID = nil
+        syncActiveApp()
     }
 
     @objc public func animateFrame(to finalFrame: CGRect) {
@@ -731,7 +739,7 @@ class AppInfoProvider {
         DispatchQueue.main.async {
             guard self.dragStart == nil, self.isDockHidden else { return }
             self.setDockHidden(false)
-            self.showDock()
+            self.showDock(animated: false)
             self.setupEdgeGestureRecognizers()
         }
     }
@@ -751,10 +759,12 @@ class AppInfoProvider {
         if isVisible, isDockHidden, isDockEnabled(), let keyWindow {
             let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             leftEdgeGesture.edges = .left
+            leftEdgeGesture.cancelsTouchesInView = false
             keyWindow.addGestureRecognizer(leftEdgeGesture)
 
             let rightEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             rightEdgeGesture.edges = .right
+            rightEdgeGesture.cancelsTouchesInView = false
             keyWindow.addGestureRecognizer(rightEdgeGesture)
             dockEdgeGestures = [leftEdgeGesture, rightEdgeGesture]
         }
@@ -767,9 +777,12 @@ class AppInfoProvider {
         }
         
         let translation = gesture.translation(in: gesture.view)
-        let swipeDistance = abs(translation.x)
-        
-        if swipeDistance > Constants.edgeSwipeThreshold {
+        revealDockAfterSwipe(translation, fromRight: gesture.edges == .right)
+    }
+
+    func revealDockAfterSwipe(_ translation: CGPoint, fromRight: Bool) {
+        let inward = fromRight ? -translation.x : translation.x
+        if inward >= Constants.edgeSwipeThreshold, inward > abs(translation.y) {
             showDockFromHidden()
         }
     }
@@ -790,17 +803,26 @@ public struct MultitaskDockSwiftView: View {
     public var body: some View {
         GeometryReader { g in
             if dockManager.isDockHidden {
-                if !hideCollapsedDock {
+                if !hideCollapsedDock || dockManager.isGuestDisplayed {
                     Button(action: dockManager.showDockFromHidden) {
                         Capsule()
-                            .fill(.secondary)
-                            .frame(width: 6, height: 24)
+                            .fill(Color.primary.opacity(0.7))
+                            .frame(width: 7, height: 28)
+                            .overlay { Capsule().strokeBorder(Color(UIColor.systemBackground).opacity(0.8), lineWidth: 1) }
                             .padding(.horizontal, 3)
                             .frame(maxWidth: .infinity, maxHeight: .infinity,
                                    alignment: dockManager.isDockOnRight ? .trailing : .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 10).onEnded { value in
+                            dockManager.revealDockAfterSwipe(
+                                CGPoint(x: value.translation.width, y: value.translation.height),
+                                fromRight: dockManager.isDockOnRight
+                            )
+                        }
+                    )
                     .accessibilityLabel(Text("lc.multitask.revealDock".loc))
                 }
             } else {
@@ -867,13 +889,6 @@ public struct MultitaskDockSwiftView: View {
 @available(iOS 16.0, *)
 private struct DockReturnButton: View {
     @EnvironmentObject private var dockManager: MultitaskDockManager
-    @State private var closeCandidateIDs: Set<UUID> = []
-    @State private var showCloseConfirmation = false
-
-    private var confirmationTitle: String {
-        let count = dockManager.apps.filter { closeCandidateIDs.contains($0.id) }.count
-        return String.localizedStringWithFormat("lc.multitask.confirmCloseAllTasks".loc, count)
-    }
 
     var body: some View {
         Button(action: dockManager.returnToContainer) {
@@ -883,17 +898,7 @@ private struct DockReturnButton: View {
         .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
         .contextMenu {
             if !dockManager.apps.isEmpty {
-                Button(role: .destructive) {
-                    closeCandidateIDs = Set(dockManager.apps.map(\.id))
-                    showCloseConfirmation = !closeCandidateIDs.isEmpty
-                } label: {
-                    Label("lc.multitask.closeAllTasks".loc, systemImage: "xmark.circle")
-                }
-            }
-        }
-        .confirmationDialog(confirmationTitle, isPresented: $showCloseConfirmation, titleVisibility: .visible) {
-            Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
-                dockManager.closeAllTasks(candidateIDs: closeCandidateIDs)
+                Button("lc.multitask.closeAllTasks".loc, role: .destructive, action: dockManager.closeAllTasks)
             }
         }
     }
@@ -1106,15 +1111,11 @@ struct AppIconView: View {
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: iconSize * 0.22, style: .continuous))
         .contextMenu {
-            Button(role: .destructive) {
+            Button("lc.multitask.closeThisApp".loc, role: .destructive) {
                 dockManager.closeApp(app)
-            } label: {
-                Label("lc.multitask.closeThisApp".loc, systemImage: "xmark")
             }
             if app.view != nil, dockManager.apps.contains(where: { $0 !== app && $0.view != nil }) {
-                Button(role: .destructive, action: requestCloseOthers) {
-                    Label("lc.multitask.closeOtherApps".loc, systemImage: "xmark.circle")
-                }
+                Button("lc.multitask.closeOtherApps".loc, role: .destructive, action: requestCloseOthers)
             }
         }
         .confirmationDialog("lc.multitask.confirmCloseOtherApps".loc, isPresented: $showCloseOthers,

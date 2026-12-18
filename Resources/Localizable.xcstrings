@@ -19353,28 +19353,6 @@
         }
       }
     },
-    "lc.multitask.confirmCloseAllTasks" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close all tasks (%lld) and return to LiveContainer?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "关闭全部 %lld 个任务并返回 LiveContainer？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "關閉全部 %lld 個任務並返回 LiveContainer？"
-          }
-        }
-      }
-    },
     "lc.multitask.closeApp" : {
       "localizations" : {
         "en" : {
@@ -22994,6 +22972,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在測試免JIT模式前，你需要先匯入開發者證書。"
+          }
+        }
+      }
+    },
+    "lc.settings.hideCollapsedDock.guestHandle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While using a guest app, tap the edge handle or swipe it inward to show the Dock."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在应用内，点击屏幕边缘的短把手或向内拖动，即可找回多任务栏。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 App 內，點一下螢幕邊緣的短把手或向內拖曳，即可找回多工列。"
           }
         }
       }
