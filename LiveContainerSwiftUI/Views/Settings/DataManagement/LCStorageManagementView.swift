@@ -14,6 +14,18 @@ struct LCStorageManagementView: View {
                 errorInfo: model.errorInfo
             )
             LCInstalledAppsSection(breakdown: model.breakdown)
+            if let remaining = model.breakdown?.remainingContainers, !remaining.isEmpty {
+                Section("lc.storage.remaining".loc) {
+                    ForEach(remaining) { item in
+                        VStack(alignment: .leading) {
+                            Text(item.name)
+                            Text([item.owner, ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)]
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("lc.settings.storageManagement".loc)
         .navigationBarTitleDisplayMode(.inline)

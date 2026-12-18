@@ -14,79 +14,60 @@ public final class DownloadHelper : ObservableObject {
     @Published var isDownloading = false
     @Published var cancelled = false
     private var downloadTask: URLSessionDownloadTask?
-    private var continuation: UnsafeContinuation<(), Never>?
-    
+    private var activeRequest: UUID?
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    @MainActor
     func download(url: URL, to: URL) async throws {
-        var ansError: Error? = nil
-
-        await MainActor.run {
-            cancelled = false
-            
-            downloadProgress = 0.0
-            downloadedSize = 0
-            totalSize = 0
-            
-            isDownloading = true
-        }
-        
-        await withUnsafeContinuation { c in
+        guard activeRequest == nil else { throw URLError(.resourceUnavailable) }
+        let id = UUID()
+        activeRequest = id
+        cancelled = false
+        downloadProgress = 0
+        downloadedSize = 0
+        totalSize = 0
+        isDownloading = true
+        try await withCheckedThrowingContinuation { c in
             continuation = c
-            
-            let bgConfig = URLSessionConfiguration.background(withIdentifier: "com.livecontainer.download.\(UUID().uuidString)")
-            let session = URLSession(configuration: bgConfig, delegate: DownloadDelegate(progressCallback: { progress, downloaded, total in
-                Task{ await MainActor.run {
-                    self.downloadProgress = progress
-                    self.downloadedSize = downloaded
-                    self.totalSize = total
-                }}
-            }, completeCallback: {tempFileURL, error in
-                Task{ await MainActor.run {
-                    self.isDownloading = false
-                }}
-                if let error {
-                    print(error)
-                    ansError = error
+            let config = URLSessionConfiguration.background(withIdentifier: "com.livecontainer.download.\(id)")
+            let delegate = DownloadDelegate(progressCallback: { progress, downloaded, total in
+                guard self.activeRequest == id else { return }
+                self.downloadProgress = progress
+                self.downloadedSize = downloaded
+                self.totalSize = total
+            }, completeCallback: { location, error in
+                guard self.activeRequest == id else { return }
+                do {
+                    if let error { throw error }
+                    guard let location else { throw URLError(.badServerResponse) }
+                    try FileManager.default.moveItem(at: location, to: to)
+                    self.finish(.success(()))
+                } catch {
+                    self.finish(.failure(error))
                 }
-                if error == nil, let tempFileURL {
-                    do {
-                        let fm = FileManager.default
-                        print(to)
-                        try fm.moveItem(at: tempFileURL, to: to)
-                    } catch {
-                        ansError = error
-                    }
-                }
-                // Resume exactly once: didFinishDownloadingTo and
-                // didCompleteWithError can both reach this callback,
-                // and cancel() may have resumed already. Whoever
-                // takes the continuation out first owns the resume.
-                if let continuation = self.continuation {
-                    self.continuation = nil
-                    continuation.resume()
-                }
-
-            }), delegateQueue: .main)
-
+            })
+            let session = URLSession(configuration: config, delegate: delegate, delegateQueue: .main)
             downloadTask = session.downloadTask(with: url)
             downloadTask?.resume()
-        }
-        if let ansError {
-            throw ansError
+            session.finishTasksAndInvalidate()
         }
     }
-    
-    func cancel() {
-        // Mark cancelled before resuming, so download() returning on
-        // the other side already sees the cancellation (it used to
-        // resume first and set the flag after, racing the caller).
-        cancelled = true
+
+    @MainActor private func finish(_ result: Result<Void, Error>) {
+        let waiting = continuation
+        continuation = nil
+        activeRequest = nil
+        downloadTask = nil
         isDownloading = false
-        downloadTask?.cancel()
-        if let continuation {
-            self.continuation = nil
-            continuation.resume()
-        }
+        waiting?.resume(with: result)
     }
+
+    @MainActor func cancel() {
+        cancelled = true
+        downloadTask?.cancel()
+        finish(.failure(CancellationError()))
+    }
+
 }
 
 class DownloadDelegate: NSObject, URLSessionDownloadDelegate {

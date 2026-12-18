@@ -20,7 +20,21 @@ struct LCAppStorageContainerItem: Identifiable {
     let isExternalContainer: Bool
 }
 
+extension SharedModel {
+    func isContainerBound(_ folder: String) -> Bool {
+        (apps + hiddenApps).contains { $0.appInfo.containers.contains { $0.folderName == folder } }
+    }
+}
+
+struct LCStorageRemainder: Identifiable {
+    let id: URL
+    let name: String
+    let owner: String?
+    let size: Int64
+}
+
 struct LCStorageBreakdown {
+    let remainingContainers: [LCStorageRemainder]
     let totalSize: Int64
     let appBundleSize: Int64
     let containersSize: Int64
@@ -142,7 +156,19 @@ final class LCStorageManagementModel: ObservableObject {
         let residualOtherSize = knownRootsSize - appBundleSize - containersSize - appGroupSize - tweaksSize
         let otherSize = residualOtherSize + librarySize
 
+        let bound = Set((apps + hiddenApps).flatMap { $0.appInfo.containers.map(\.folderName) })
+        var remaining: [LCStorageRemainder] = []
+        for root in containerRoots {
+            let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [.skipsHiddenFiles])) ?? []
+            for url in urls where !bound.contains(url.lastPathComponent) {
+                guard (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+                      let info = NSDictionary(contentsOf: url.appendingPathComponent("LCContainerInfo.plist")) else { continue }
+                remaining.append(LCStorageRemainder(id: url, name: info["name"] as? String ?? url.lastPathComponent,
+                                                    owner: info["appIdentifier"] as? String, size: try await calculateSize(at: url)))
+            }
+        }
         return LCStorageBreakdown(
+            remainingContainers: remaining.sorted { $0.name < $1.name },
             totalSize: appBundleSize + containersSize + temporaryFilesSize + appGroupSize + tweaksSize + otherSize,
             appBundleSize: appBundleSize,
             containersSize: containersSize,
@@ -155,7 +181,7 @@ final class LCStorageManagementModel: ObservableObject {
     }
 
     nonisolated private static func calculateAppItem(
-        from input: LCAppModel,
+        from input: LCAppModel
     ) async throws -> LCAppStorageItem {
         var containerDetails: [LCAppStorageContainerItem] = []
         containerDetails.reserveCapacity(input.uiContainers.count)

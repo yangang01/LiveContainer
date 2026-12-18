@@ -176,6 +176,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var installObserver : NSKeyValueObservation?
     
     @State var installOptions: [AppReplaceOption]
+    @State private var replacingOnSignFailure = false
+    @StateObject private var updateOccupied = YesNoHelper()
     @StateObject private var signDecision = AlertHelper<String>()
     @StateObject private var downloadRetry = YesNoHelper()
     @State private var installFailureDetail = ""
@@ -1063,8 +1065,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         .navigationViewStyle(StackNavigationViewStyle())
         .alert("lc.install.signFailed".loc, isPresented: $signDecision.show) {
             Button("lc.install.retry".loc) { signDecision.close(result: "retry") }
-            Button("lc.install.keepUnsigned".loc, role: .destructive) { signDecision.close(result: "keep") }
-            Button("lc.common.cancel".loc, role: .cancel) { signDecision.close(result: nil) }
+            Button((replacingOnSignFailure ? "lc.install.replaceAnyway" : "lc.install.keepUnsigned").loc, role: .destructive) { signDecision.close(result: "keep") }
+            Button((replacingOnSignFailure ? "lc.install.keepOld" : "lc.common.cancel").loc, role: .cancel) { signDecision.close(result: nil) }
+        } message: { Text(installFailureDetail) }
+        .alert("lc.install.occupied".loc, isPresented: $updateOccupied.show) {
+            Button("lc.install.retry".loc) { updateOccupied.close(result: true) }
+            Button("lc.install.keepOld".loc, role: .cancel) { updateOccupied.close(result: false) }
         } message: { Text(installFailureDetail) }
         .alert("lc.install.downloadFailed".loc, isPresented: $downloadRetry.show) {
             Button("lc.install.retry".loc) { downloadRetry.close(result: true) }
@@ -1567,7 +1573,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             })
 
             if !signSuccess {
-                installFailureDetail = signError ?? "lc.install.signFailed".loc
+                replacingOnSignFailure = appToReplace != nil
+                installFailureDetail = ["lc.install.launchWarning".loc, signError].compactMap { $0 }.joined(separator: "\n")
                 switch await signDecision.open() {
                 case "retry":
                     try fm.removeItem(at: candidate)
@@ -1589,7 +1596,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
             break
         }
-        if appToReplace != nil {
+        if let appToReplace {
+            while let busy = appToReplace.appInfo.containers.first(where: {
+                MultitaskManager.isUsing(container: $0.folderName) ||
+                LCSharedUtils.getContainerUsingLCScheme(withFolderName: $0.folderName) != nil
+            }) {
+                installFailureDetail = busy.name
+                guard await updateOccupied.open() == true else { return false }
+            }
             guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, outputFolder.path, UInt32(RENAME_SWAP)) == 0 else {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
@@ -1881,7 +1895,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     try await downloadHelper.download(url: installUrl, to: destinationURL)
                     break
                 } catch {
-                    guard !downloadHelper.cancelled else { return }
+                    guard !(error is CancellationError), !downloadHelper.cancelled else { return }
                     installFailureDetail = error.localizedDescription
                     guard await downloadRetry.open() == true else { return }
                 }
@@ -1952,7 +1966,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
             let fileManager = FileManager.default
             try fileManager.removeItem(atPath: bundlePath)
-            removeApp(app: target)
+            sharedModel.apps.removeAll { $0 === target }
+            sharedModel.hiddenApps.removeAll { $0 === target }
 
             if removeData {
                 cleanUninstalledContainers(containers)
@@ -1968,6 +1983,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         var details: [String] = []
         for container in containers {
             do {
+                guard !sharedModel.isContainerBound(container.folderName) else { throw "lc.storage.rebound".loc }
                 if let owner = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
                     throw "lc.container.inUseBy %@".localizeWithFormat(owner)
                 }

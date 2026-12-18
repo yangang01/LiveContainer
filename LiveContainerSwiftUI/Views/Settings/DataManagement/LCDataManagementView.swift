@@ -234,6 +234,8 @@ struct LCDataManagementView : View {
         do {
             let fm = FileManager()
             for folder in foldersToDelete {
+                guard !sharedModel.isContainerBound(folder), !MultitaskManager.isUsing(container: folder),
+                      LCSharedUtils.getContainerUsingLCScheme(withFolderName: folder) == nil else { continue }
                 try fm.removeItem(at: LCPath.dataPath.appendingPathComponent(folder))
                 LCUtils.removeAppKeychain(dataUUID: folder)
                 sharedModel.appDataFolderNames.removeAll(where: { s in
