@@ -400,7 +400,7 @@ class AppInfoProvider {
         // Give the small handle its own non-key window with pass-through outside it.
         if revealWindow?.windowScene !== scene {
             revealWindow?.isHidden = true
-            let icon = CollapsedDockView(isHalfExposed: true)
+            let icon = CollapsedDockView()
                 .environmentObject(self)
                 .opacity(0.46)
             let overlay = DockRevealWindow(windowScene: scene, icon: AnyView(icon))
@@ -1014,7 +1014,6 @@ private struct DockHandleGestures: UIViewRepresentable {
 @available(iOS 16.0, *)
 struct CollapsedDockView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
-    var isHalfExposed = false
 
     var body: some View {
         ZStack {
@@ -1033,11 +1032,8 @@ struct CollapsedDockView: View {
             
             Image(systemName: "chevron.up")
                 .foregroundColor(.white)
-                .font(.system(size: dockManager.adaptiveIconSize * (isHalfExposed ? 0.3 : 0.4), weight: .bold))
-                .frame(width: isHalfExposed ? dockManager.adaptiveIconSize / 2 : dockManager.adaptiveIconSize)
-                .frame(width: dockManager.adaptiveIconSize,
-                       alignment: isHalfExposed ? (dockManager.isDockOnRight ? .leading : .trailing) : .center)
-                .shadow(color: .black.opacity(isHalfExposed ? 0 : 0.3), radius: 1, x: 0, y: 1)
+                .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
+                .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
