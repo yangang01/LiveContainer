@@ -680,6 +680,7 @@ class AppInfoProvider {
     func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
         guard let view = runningView(for: app) else { return }
         showAppView(view)
+        guard activeAppUUID == app.appUUID else { return }
         for candidate in candidates where candidate !== app {
             closeApp(candidate)
         }
