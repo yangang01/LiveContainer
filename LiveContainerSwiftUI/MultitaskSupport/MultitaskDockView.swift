@@ -746,7 +746,11 @@ class AppInfoProvider {
         }
 
         guard let start = dragStart else { return }
-        let dragged = start.frame.offsetBy(dx: translation.x, dy: translation.y)
+        var dragged = start.frame.offsetBy(dx: translation.x, dy: translation.y)
+        if isCollapsed {
+            let centerX = min(window.bounds.maxX, max(window.bounds.minX, dragged.midX))
+            dragged.origin.x = centerX - dragged.width / 2
+        }
         switch gesture.state {
         case .began, .changed:
             dock.frame = dragged
@@ -755,12 +759,14 @@ class AppInfoProvider {
             dock.frame = completed ? dragged : start.frame
             dragStart = nil
 
+            var tuckOrigin: CGPoint?
             var onRight = start.onRight
             let horizontalSwipe = completed && abs(translation.x) > abs(translation.y)
                 && abs(translation.x) >= Constants.hideGestureThreshold
             if horizontalSwipe {
                 let outward = onRight ? translation.x > 0 : translation.x < 0
                 if outward {
+                    tuckOrigin = CGPoint(x: dragged.midX, y: dragged.midY)
                     setDockHidden(true)
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 } else {
@@ -770,12 +776,21 @@ class AppInfoProvider {
 
             if completed {
                 let limits = verticalLimits(in: window)
-                if abs(translation.y) > abs(translation.x), limits.upperBound > limits.lowerBound {
+                if (tuckOrigin != nil || abs(translation.y) > abs(translation.x)), limits.upperBound > limits.lowerBound {
                     verticalFraction = min(1, max(0, (dragged.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
                 }
                 savePlacement(onRight: onRight)
             }
-            applyDockPosition(onRight: onRight, in: window, animated: true)
+            applyDockPosition(onRight: onRight, in: window, animated: tuckOrigin == nil)
+            if let tuckOrigin, let overlay = revealWindow, !UIAccessibility.isReduceMotionEnabled {
+                let handle = overlay.handle
+                let end = handle.convert(handle.bounds, to: window)
+                let endX = onRight ? end.maxX : end.minX
+                handle.transform = CGAffineTransform(translationX: tuckOrigin.x - endX, y: tuckOrigin.y - end.midY)
+                UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                    handle.transform = .identity
+                }
+            }
             setupEdgeGestureRecognizers()
         default:
             break
