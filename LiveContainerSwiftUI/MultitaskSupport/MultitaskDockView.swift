@@ -1143,10 +1143,9 @@ struct AppIconView: View {
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @Environment(\.colorScheme) private var colorScheme
+    @LCDarkModeIcon private var darkModeIcon: Bool = false
     @State private var iconRequest = UUID()
 
-    private var darkModeIcon: Bool { colorScheme == .dark }
     
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
