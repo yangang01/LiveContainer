@@ -137,7 +137,6 @@ class AppInfoProvider {
     @Published @objc var isCollapsed: Bool = false
     @Published var isDockHidden: Bool = false
     @Published private(set) var isDockOnRight = true
-    @Published private(set) var isGuestDisplayed = false
 
     var canRevealDock: Bool {
         guard !apps.isEmpty, isDockEnabled() else { return false }
@@ -152,9 +151,6 @@ class AppInfoProvider {
         showDock(animated: false, revealing: true)
     }
 
-    private var hidesEdgeHandle: Bool {
-        LCUtils.appGroupUserDefault.bool(forKey: "LCHideCollapsedDock")
-    }
     @Published var settingsChanged: Bool = false
 
     @objc public var windowHostingView = VirtualWindowsHostView()
@@ -322,12 +318,7 @@ class AppInfoProvider {
     }
 
     private func syncActiveApp() {
-        let guestDisplayed = !apps.isEmpty && !windowHostingView.isHidden && windowHostingView.window != nil
-        if isGuestDisplayed != guestDisplayed {
-            isGuestDisplayed = guestDisplayed
-            if isDockHidden { updateDockFrame(animated: false) }
-        }
-        let foreground = !guestDisplayed ? nil :
+        let foreground = windowHostingView.isHidden || windowHostingView.window == nil ? nil :
             windowHostingView.subviews.reversed().lazy.compactMap { view -> String? in
                 guard !view.isHidden, view.alpha > 0.01,
                       let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
@@ -389,8 +380,8 @@ class AppInfoProvider {
         guard let hostingController else { return }
         if isDockOnRight != onRight { isDockOnRight = onRight }
 
-        let width = isDockHidden ? Constants.edgeHandleHitSize : dockWidth
-        let height = isDockHidden ? Constants.edgeHandleHitSize : calculateTargetDockHeight(forWidth: width)
+        let width = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize / 2) : dockWidth
+        let height = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize) : calculateTargetDockHeight(forWidth: width)
         let x = calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
         let y = calculateTargetY(for: hostingController.view.frame, dockHeight: height, screenHeight: window.bounds.height)
         let frame = CGRect(x: x, y: y, width: width, height: height)
@@ -400,8 +391,7 @@ class AppInfoProvider {
     }
 
     private func updateRevealHandle(in window: UIWindow, frame: CGRect, onRight: Bool) {
-        guard isVisible, isDockHidden, !apps.isEmpty, !hidesEdgeHandle || isGuestDisplayed,
-              let scene = window.windowScene else {
+        guard isVisible, isDockHidden, !apps.isEmpty, let scene = window.windowScene else {
             revealWindow?.isHidden = true
             return
         }
@@ -410,7 +400,10 @@ class AppInfoProvider {
         // Give the small handle its own non-key window with pass-through outside it.
         if revealWindow?.windowScene !== scene {
             revealWindow?.isHidden = true
-            let overlay = DockRevealWindow(windowScene: scene)
+            let icon = CollapsedDockView(isHalfExposed: true)
+                .environmentObject(self)
+                .opacity(0.62)
+            let overlay = DockRevealWindow(windowScene: scene, icon: AnyView(icon))
             overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
             overlay.handle.addTarget(self, action: #selector(showDockFromHidden), for: .touchUpInside)
             overlay.handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handleRevealPan(_:))))
@@ -419,9 +412,8 @@ class AppInfoProvider {
         guard let revealWindow, let surface = revealWindow.rootViewController?.view else { return }
         revealWindow.frame = scene.coordinateSpace.bounds
         revealWindow.layoutIfNeeded()
-        revealWindow.handle.frame = window.convert(frame, to: surface)
-        revealWindow.marker.frame = CGRect(x: onRight ? frame.width - 10 : 3,
-                                           y: (frame.height - 28) / 2, width: 7, height: 28)
+        revealWindow.placeHandle(in: window.convert(frame, to: surface),
+                                 iconSize: adaptiveIconSize, onRight: onRight)
         revealWindow.isHidden = false
     }
 
@@ -528,6 +520,7 @@ class AppInfoProvider {
             if revealing {
                 self.dragStart = nil
                 self.setDockHidden(false)
+                self.isCollapsed = false
             }
             self.syncActiveApp()
             let dockView = hostingController.view!
@@ -836,28 +829,38 @@ class AppInfoProvider {
 @available(iOS 16.0, *)
 private final class DockRevealWindow: UIWindow {
     let handle = UIButton(type: .custom)
-    let marker = UIView()
+    private let iconController: UIHostingController<AnyView>
 
     override var canBecomeKey: Bool { false }
 
-    override init(windowScene: UIWindowScene) {
+    init(windowScene: UIWindowScene, icon: AnyView) {
+        iconController = UIHostingController(rootView: icon)
         super.init(windowScene: windowScene)
         backgroundColor = .clear
         isOpaque = false
         let controller = UIViewController()
         controller.view.backgroundColor = .clear
         rootViewController = controller
-        handle.accessibilityLabel = "lc.multitask.revealDock".loc
-        marker.backgroundColor = UIColor.label.withAlphaComponent(0.7)
-        marker.layer.cornerRadius = 3.5
-        marker.layer.borderColor = UIColor.systemBackground.withAlphaComponent(0.8).cgColor
-        marker.layer.borderWidth = 1
-        marker.isUserInteractionEnabled = false
-        handle.addSubview(marker)
+        handle.accessibilityLabel = "lc.multitask.expandDock".loc
+        handle.clipsToBounds = true
         controller.view.addSubview(handle)
+        controller.addChild(iconController)
+        iconController.view.backgroundColor = .clear
+        iconController.view.isUserInteractionEnabled = false
+        iconController.view.accessibilityElementsHidden = true
+        handle.addSubview(iconController.view)
+        iconController.didMove(toParent: controller)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func placeHandle(in frame: CGRect, iconSize: CGFloat, onRight: Bool) {
+        handle.frame = frame
+        let half = iconSize / 2
+        let x = onRight ? frame.width - half : -half
+        iconController.view.frame = CGRect(x: x, y: (frame.height - iconSize) / 2,
+                                           width: iconSize, height: iconSize)
+    }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let hit = super.hitTest(point, with: event) else { return nil }
@@ -1009,6 +1012,12 @@ private struct DockHandleGestures: UIViewRepresentable {
 @available(iOS 16.0, *)
 struct CollapsedDockView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
+    var isHalfExposed = false
+
+    private var chevronOffset: CGFloat {
+        guard isHalfExposed else { return 0 }
+        return dockManager.adaptiveIconSize / 4 * (dockManager.isDockOnRight ? -1 : 1)
+    }
     
     var body: some View {
         ZStack {
@@ -1027,7 +1036,8 @@ struct CollapsedDockView: View {
             
             Image(systemName: "chevron.up")
                 .foregroundColor(.white)
-                .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
+                .font(.system(size: dockManager.adaptiveIconSize * (isHalfExposed ? 0.3 : 0.4), weight: .bold))
+                .offset(x: chevronOffset)
                 .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
         }
         .overlay(

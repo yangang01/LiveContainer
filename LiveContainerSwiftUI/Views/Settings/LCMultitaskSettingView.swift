@@ -68,11 +68,6 @@ struct LCMultitaskSettingView: View {
                     .tint(.accentColor)
                 }
                 .padding(.vertical, 4)
-                Toggle(isOn: $hideCollapsedDock) {
-                    Text("lc.settings.hideCollapsedDock".loc)
-                }
-            } footer: {
-                Text("lc.settings.hideCollapsedDock.guestHandle".loc)
             }
         }
         .navigationTitle("lc.appBanner.multitask".loc)
