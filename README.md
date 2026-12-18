@@ -7,26 +7,32 @@
   <p><i>在容器内运行 iOS 应用，无需真正安装。</i></p>
 </div>
 
-这是 [LiveContainer](https://github.com/LiveContainer/LiveContainer) 的 fork，基于上游 nightly 构建重新设计界面与交互，核心运行机制与上游一致。软件内部版本号沿用上游。
+本分支（`codex/linkpass-dock`）基于 [LinkPass888/LiveContainer](https://github.com/LinkPass888/LiveContainer)，保留原版悬浮返回按钮，并改进全屏多任务 Dock。早期自定义的「微珠」模块已从本分支移除，旧版微珠开关不会影响 Dock。软件内部版本号沿用上游。
 
 > [!CAUTION]
 > 所有应用都安装在 LiveContainer 容器内运行，容器能访问其中应用的数据，包括钥匙串与登录凭证。请只从本仓库的 Releases 下载，不要使用来路不明的第三方构建。
 
 ## 下载
 
-在 [Releases](https://github.com/LinkPass888/LiveContainer/releases) 下载，未签名：
+在[本仓库的发布页](https://github.com/yangang01/LiveContainer/releases)选择标签以 `test-linkpass-dock-` 开头的预发布版，按安装方式下载未签名的 IPA。
 
 - **独立版** `LiveContainer.ipa`
 - **整合版** `LiveContainer+SideStore.ipa`（内置 SideStore）
 
-## 与上游的区别
+## 全屏多任务 Dock
+
+- **展开与移动**：向屏幕外侧滑动可将按钮半收在原来一侧。轻点半露按钮或向内拖即可展开，上下拖动可调整高度。Dock 会记住停靠侧和位置。
+- **切换与返回**：点任务图标切换应用，绿点标记当前任务。点顶部的小屋返回 LiveContainer，其他任务继续运行。任务较多时可滚动图标列表。
+- **关闭任务**：长按任务图标可关闭该任务，或保留它并关闭菜单所列的其他任务。长按小屋可查看任务数量并关闭全部；执行后返回应用页，最后一个任务退出时收起 Dock。
+- **悬浮返回按钮**：有多任务会话时，已启用的原版悬浮返回按钮会显示为「多任务期间暂停」。仍可在设置中修改偏好，所有任务退出后按最新设置恢复。
+
+## 从 LinkPass888 继承的功能
 
 - 主页主屏幕式网格，长按图标菜单，可自由摆放
-- 自定义背景，深色/浅色分别设置；应用图标跟随系统深浅
+- 自定义背景，深色/浅色分别设置；应用页和 Dock 共用浅色、深色或跟随系统的图标设置
 - 软件源三分类：按源分组 / 平铺 / 可更新；应用详情页；支持添加 GitHub 仓库作为源；图标缓存
 - 下载改为图标进度样式
 - 模块可从 IPA 与已安装应用提取
-- 内置悬浮返回按钮，设置在软件设置里
 - 设置重新分类
 
 ## 系统要求
