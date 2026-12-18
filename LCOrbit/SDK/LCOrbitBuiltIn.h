@@ -5,7 +5,6 @@
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT void LCOrbitStartBuiltIn(void);
-FOUNDATION_EXPORT UIButton *LCFloatingMenuCreateReturnBead(void);
 FOUNDATION_EXPORT BOOL LCFloatingMenuPrefersLeftEdge(void);
 FOUNDATION_EXPORT BOOL LCOrbitConsumeFloatingMenuSettingsRequest(void);
 FOUNDATION_EXPORT void LCOrbitBeginFloatingMenuSettings(BOOL resumeVirtualTask);

@@ -140,8 +140,8 @@ struct LCSettingsView: View {
                             LCFloatingMenuSettingsView()
                         } label: {
                             categoryRow(
-                                title: "微珠设置",
-                                summary: "悬浮菜单 / 多任务 / 快捷切换"
+                                title: "多任务设置",
+                                summary: "LiveContainer Dock / 窗口与旋转"
                             )
                         }
                     }

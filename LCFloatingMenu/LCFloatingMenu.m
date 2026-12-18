@@ -2076,24 +2076,6 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     }];
 }
 
-@interface FMReturnBead : UIButton
-@end
-@implementation FMReturnBead
-- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
-    return [super pointInside:point withEvent:event] &&
-        [[UIBezierPath bezierPathWithOvalInRect:self.bounds] containsPoint:point];
-}
-@end
-
-__attribute__((visibility("default")))
-UIButton *LCFloatingMenuCreateReturnBead(void) {
-    UIButton *button=[FMReturnBead buttonWithType:UIButtonTypeCustom];
-    [button setImage:FMLogoBadgeImage(44) forState:UIControlStateNormal];
-    button.accessibilityLabel=@"返回 LiveContainer";
-    button.accessibilityIdentifier=@"lc.floatingReturnBead";
-    return button;
-}
-
 @implementation FMManager {
     CGPoint _panStartPoint;
     CGPoint _panOriginalCenter;
@@ -2532,6 +2514,7 @@ UIButton *LCFloatingMenuCreateReturnBead(void) {
 }
 
 - (void)drawOrb {
+    if(!FMShouldShowFloatingMenu()) return;
     if(_isPanning || _morphActive) return;
     [self cancelOrbFade];
     for(UIView *sub in [self.overlayView.subviews copy]) {

@@ -29,83 +29,16 @@ struct LCFloatingMenuSettingsView: View {
     @EnvironmentObject private var sharedModel: SharedModel
     @State private var preferences: [String: Any] = [:]
     @State private var multitasking = false
-    @State private var switcherMode = 0
-    @AppStorage("LCPreferredBeadSwitcherMode") private var preferredBeadSwitcherMode = 1
-    @State private var switcherPresentation = 0
-    @State private var hapticStrength = 0.5
-    @State private var dockBottomGap = 4.0
     @State private var error: String?
-    @State private var confirmReset = false
 
     var body: some View {
         Form {
-            Section("显示与外观") {
-                Picker("外观模式", selection: preference("appearanceMode", default: 0)) {
-                    Text("跟随系统").tag(0)
-                    Text("日间模式").tag(1)
-                    Text("夜间模式").tag(2)
-                }
-                ColorPicker("日间主题色", selection: accent("accentLight", fallbackRGB: 0x245DAB), supportsOpacity: false)
-                ColorPicker("夜间主题色", selection: accent("accentDark", fallbackRGB: 0x8AC9FF), supportsOpacity: false)
-                Picker("停靠位置", selection: preference("onLeft", default: false)) {
-                    Text("左侧").tag(true)
-                    Text("右侧").tag(false)
-                }
-                detail("侧边栏", section: "dock")
-                NavigationLink("主界面独立设置") {
-                    LCFloatingMenuHostSettingsView()
-                }
-            }
-
             Section("多任务") {
                 Toggle("开启多任务", isOn: Binding(get: { multitasking }, set: {
                     apply(LCFloatingMenuSetMultitaskingEnabled($0))
                 }))
-                if multitasking {
-                    Picker("任务切换界面", selection: Binding(get: { switcherMode == 0 }, set: { dock in
-                        if dock {
-                            preferredBeadSwitcherMode = switcherMode
-                        }
-                        apply(LCFloatingMenuSetSwitcherMode(dock ? 0 : (preferredBeadSwitcherMode == 2 ? 2 : 1)))
-                    })) {
-                        Text("微珠").tag(false)
-                        Text("LiveContainer Dock").tag(true)
-                    }
-                    if switcherMode == 0 {
-                        NavigationLink("Dock 设置") {
-                            LCMultitaskSettingView()
-                        }
-                    } else {
-                        Picker("微珠布局", selection: Binding(get: { switcherMode }, set: {
-                            apply(LCFloatingMenuSetSwitcherMode($0))
-                        })) {
-                            Text("侧边栏").tag(1)
-                            Text("自适应").tag(2)
-                        }
-                    }
-                }
-
-                if multitasking && switcherMode == 2 {
-                    Picker("自适应布局", selection: Binding(get: { switcherPresentation }, set: {
-                        apply(LCFloatingMenuSetSwitcherPresentation($0))
-                    })) {
-                        Text("iPhone").tag(0)
-                        Text("iPad").tag(1)
-                    }
-                    Toggle("仅当前任务显示实时画面", isOn: preference("adaptiveActivePreviewOnly", default: false))
-                    slider("Dock 距底部距离", value: $dockBottomGap, range: 0...80, step: 1) {
-                        apply(LCFloatingMenuSetPreference("adaptiveDockBottomGap", dockBottomGap))
-                    } label: {
-                        Text("\(Int(dockBottomGap)) pt")
-                    }
-                }
-            }
-
-            Section("触感") {
-                slider("触感强度", value: $hapticStrength, range: 0...1, step: 0.05) {
-                    apply(LCFloatingMenuSetPreference("hapticStrength", hapticStrength))
-                } label: {
-                    Text(hapticStrength, format: .percent.precision(.fractionLength(0)))
+                NavigationLink("Dock 设置") {
+                    LCMultitaskSettingView()
                 }
             }
 
@@ -115,24 +48,13 @@ struct LCFloatingMenuSettingsView: View {
                 Toggle("保持屏幕常亮", isOn: preference("keepScreenAwake", default: false))
             }
 
-            Section("应用切换") {
-                Toggle("最近打开的 App 置顶", isOn: preference("recentAppsFirst", default: false))
-                Toggle("启动上次选择的页面", isOn: preference("autoLaunchLastApp", default: false))
-                Toggle("切换前二次确认", isOn: preference("confirm", default: true))
-                Toggle("显示重启按钮", isOn: preference("showRestart", default: true))
-            }
-
             Section {
-                NavigationLink("微珠快捷列表") {
-                    LCFloatingMenuAppsView()
+                NavigationLink("主界面独立设置") {
+                    LCFloatingMenuHostSettingsView()
                 }
             }
-
-            Section {
-                Button("恢复默认设置", role: .destructive) { confirmReset = true }
-            }
         }
-        .navigationTitle("微珠设置")
+        .navigationTitle("多任务设置")
         .navigationBarTitleDisplayMode(.inline)
         .background(LCFloatingSettingsLifecycle { visible in
             sharedModel.floatingMenuSettingsPageVisible(visible)
@@ -143,22 +65,11 @@ struct LCFloatingMenuSettingsView: View {
         } message: {
             Text(error ?? "")
         }
-        .confirmationDialog("恢复微珠默认设置？", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("恢复默认", role: .destructive) {
-                LCFloatingMenuResetAppearance()
-                reload()
-            }
-        }
     }
 
     private func reload() {
         preferences = LCFloatingMenuPreferences()
         multitasking = LCFloatingMenuMultitaskingEnabled()
-        switcherMode = LCFloatingMenuSwitcherMode()
-        switcherPresentation = LCFloatingMenuSwitcherPresentation()
-        hapticStrength = preferences["LCFloatingMenu.hapticStrength"] as? Double ?? 0.5
-        let savedGap = preferences["LCFloatingMenu.adaptiveDockBottomGap"] as? Double ?? 4
-        dockBottomGap = min(80, max(0, savedGap))
     }
 
     private func apply(_ failure: (any Error)?) {
@@ -172,44 +83,6 @@ struct LCFloatingMenuSettingsView: View {
         })
     }
 
-    private func accent(_ key: String, fallbackRGB: UInt32) -> Binding<Color> {
-        Binding {
-            let hex = preferences["LCFloatingMenu." + key] as? String ?? ""
-            let rgb = UInt32(hex.dropFirst(), radix: 16) ?? fallbackRGB
-            return Color(red: Double((rgb >> 16) & 255) / 255,
-                         green: Double((rgb >> 8) & 255) / 255,
-                         blue: Double(rgb & 255) / 255)
-        } set: { color in
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-            guard UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return }
-            let hex = String(format: "#%02X%02X%02X", Int((red * 255).rounded()),
-                             Int((green * 255).rounded()), Int((blue * 255).rounded()))
-            apply(LCFloatingMenuSetPreference(key, hex))
-        }
-    }
-
-    private func slider<Label: View>(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
-                                    step: Double, commit: @escaping () -> Void,
-                                    @ViewBuilder label: () -> Label) -> some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Text(title)
-                Spacer()
-                label().foregroundStyle(.secondary)
-            }
-            Slider(value: value, in: range, step: step) { Text(title) } onEditingChanged: { editing in
-                if !editing { commit() }
-            }
-        }
-    }
-
-    private func detail(_ title: String, section: String) -> some View {
-        NavigationLink {
-            LCFloatingMenuSettingsDetail(title: title, section: section)
-        } label: {
-            Text(title)
-        }
-    }
 }
 
 private struct LCFloatingSettingsLifecycle: UIViewControllerRepresentable {

@@ -28,8 +28,6 @@
 @property(nonatomic) NSString *sceneID;
 @property(nonatomic) NSExtension* extension;
 @property(nonatomic) bool isAppTerminationCleanUpCalled;
-@property(nonatomic) UIButton *returnBead;
-@property(nonatomic) NSLayoutConstraint *returnBeadEdge;
 @end
 
 @implementation AppSceneViewController
@@ -224,7 +222,8 @@
         [self.contentView addSubview:self.presenter.presentationView];
     }
     [self.view addSubview:_contentView];
-    if([self usesSeparateGuestWindow]) [self installReturnBead];
+    if([self usesSeparateGuestWindow] && self.view.window.windowScene)
+        LCOrbitMarkNativeGuestScene(self.view.window.windowScene);
     
     // If we have a staging URL scheme, pass it now
     NSString *launchUrl = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
@@ -245,60 +244,6 @@
 
 - (BOOL)usesSeparateGuestWindow {
     return self.isNativeWindow && ![self.delegate isKindOfClass:DecoratedAppSceneViewController.class];
-}
-
-- (void)installReturnBead {
-    if (self.returnBead || self.isAppTerminationCleanUpCalled) return;
-    if(self.view.window.windowScene) LCOrbitMarkNativeGuestScene(self.view.window.windowScene);
-    UIButton *bead = LCFloatingMenuCreateReturnBead();
-    self.returnBead = bead;
-    bead.translatesAutoresizingMaskIntoConstraints = NO;
-    [bead addTarget:self action:@selector(returnToContainer) forControlEvents:UIControlEventTouchUpInside];
-    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]
-        initWithTarget:self action:@selector(openFloatingMenuSettings:)];
-    hold.cancelsTouchesInView=YES;
-    [bead addGestureRecognizer:hold];
-    [self.view addSubview:bead];
-    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
-    [NSLayoutConstraint activateConstraints:@[
-        [bead.widthAnchor constraintEqualToConstant:44],
-        [bead.heightAnchor constraintEqualToConstant:44],
-        [bead.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
-    ]];
-    [self updateReturnBeadEdge];
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(returnBeadPlacementChanged:)
-        name:LCFloatingMenuPlacementDidChangeNotification object:nil];
-}
-
-- (void)returnBeadPlacementChanged:(NSNotification *)notification {
-    [self updateReturnBeadEdge];
-}
-
-- (void)openFloatingMenuSettings:(UILongPressGestureRecognizer *)gesture {
-    if(gesture.state!=UIGestureRecognizerStateBegan || !self.view.window.windowScene) return;
-    id<AppSceneViewControllerDelegate> delegate=self.delegate;
-    if([delegate respondsToSelector:@selector(appSceneVCRequestsFloatingMenuSettings:)]) {
-        [delegate appSceneVCRequestsFloatingMenuSettings:self];
-    }
-}
-
-- (void)updateReturnBeadEdge {
-    if (!self.returnBead) return;
-    self.returnBeadEdge.active = NO;
-    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
-    if (LCFloatingMenuPrefersLeftEdge()) {
-        self.returnBeadEdge = [self.returnBead.leftAnchor constraintEqualToAnchor:safeArea.leftAnchor constant:8];
-    } else {
-        self.returnBeadEdge = [self.returnBead.rightAnchor constraintEqualToAnchor:safeArea.rightAnchor constant:-8];
-    }
-    self.returnBeadEdge.active = YES;
-}
-
-- (void)returnToContainer {
-    id<AppSceneViewControllerDelegate> delegate = self.delegate;
-    if ([delegate respondsToSelector:@selector(appSceneVCRequestsReturnHome:)]) {
-        [delegate appSceneVCRequestsReturnHome:self];
-    }
 }
 
 - (void)terminate {
@@ -407,11 +352,6 @@
     }
     _isAppTerminationCleanUpCalled = true;
     dispatch_async(dispatch_get_main_queue(), ^{
-        [NSNotificationCenter.defaultCenter removeObserver:self name:LCFloatingMenuPlacementDidChangeNotification object:nil];
-        self.returnBeadEdge.active = NO;
-        self.returnBeadEdge = nil;
-        [self.returnBead removeFromSuperview];
-        self.returnBead = nil;
         if(self.sceneID) {
             [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
         }
