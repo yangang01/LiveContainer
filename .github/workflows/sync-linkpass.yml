@@ -1,0 +1,53 @@
+name: Check LinkPass888 updates
+on:
+  schedule:
+    - cron: '20 3 * * 1'
+  workflow_dispatch:
+
+concurrency: sync-linkpass
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Prepare review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch https://github.com/LinkPass888/LiveContainer.git refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" HEAD; then
+            echo "main already contains LinkPass888 at $upstream" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch=codex/sync-linkpass
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+            git switch -c "$branch" "origin/$branch"
+          else
+            git switch -c "$branch"
+          fi
+          for target in origin/main "$upstream"; do
+            if ! git merge --no-edit "$target"; then
+              echo "Manual merge required for $target" >> "$GITHUB_STEP_SUMMARY"
+              git diff --name-only --diff-filter=U >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          done
+          git push origin HEAD:"$branch"
+          pr=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            gh pr create --base main --head "$branch" --draft --title '同步 LinkPass888/main' --body '合并前检查完整 IPA 构建，并按 README 的真机验收清单复测受影响路径。'
+          fi
+          built=$(gh run list --workflow build.yml --branch "$branch" --commit "$(git rev-parse HEAD)" --json databaseId --jq 'length')
+          if [ "$built" = 0 ]; then gh workflow run build.yml --ref "$branch"; fi

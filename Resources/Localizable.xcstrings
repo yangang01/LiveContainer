@@ -20029,6 +20029,28 @@
       }
     }
   },
+  "lc.settings.copyDiagnosticSummary": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Copy Diagnostic Summary"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "复制诊断摘要"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "拷貝診斷摘要"
+        }
+      }
+    }
+  },
     "lc.multitask.returnToContainer" : {
       "localizations" : {
         "en" : {

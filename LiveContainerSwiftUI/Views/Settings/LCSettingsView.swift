@@ -267,6 +267,16 @@ struct LCSettingsView: View {
                             openGitHub2()
                         }
                     }
+                    Button("lc.settings.copyDiagnosticSummary".loc) {
+                        let revision = Bundle.main.object(forInfoDictionaryKey: "LCBuildRevision") as? String ?? "local"
+                        let mode = LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode") == 1 ? "native" : "virtual"
+                        UIPasteboard.general.string = [
+                            LCUtils.getVersionInfo() ?? "LiveContainer",
+                            "Commit: \(revision)",
+                            "OS: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
+                            "Window mode (configured): \(mode)"
+                        ].joined(separator: "\n")
+                    }
                 } header: {
                     Text("lc.settings.about".loc)
                 } footer: {

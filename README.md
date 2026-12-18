@@ -16,7 +16,7 @@
 
 ## 下载
 
-在[本仓库的发布页](https://github.com/yangang01/LiveContainer/releases)选择标签以 `test-linkpass-dock-` 开头的预发布版，按安装方式下载未签名的 IPA。
+在[本仓库的发布页](https://github.com/yangang01/LiveContainer/releases)选择标有 Pre-release 的版本，核对说明中的本仓库提交和 LinkPass888 基线，按安装方式下载未签名的 IPA。
 
 - **独立版** `LiveContainer.ipa`
 - **整合版** `LiveContainer+SideStore.ipa`（内置 SideStore）
@@ -49,6 +49,14 @@
 ## 构建
 
 打开 Xcode，把 `xcconfigs/Global.xcconfig` 里的 `DEVELOPMENT_TEAM[config=Debug]` 改为自己的 Team ID 后编译。
+
+## 上游同步与预发布验收
+
+直接上游为 [LinkPass888/main](https://github.com/LinkPass888/LiveContainer/tree/main)。每周或手动运行 **Check LinkPass888 updates**，已有提交会跳过。新提交在同步分支合并，由草稿 PR 审查。冲突文件列在工作流摘要中。发布基于本仓库 `main`，说明中记录本仓库提交、上游基线和真机验证状态。
+
+- 安装更新涉及改动时，分别在下载、签名和替换阶段中断，再次启动后核对应用能打开、容器绑定正确，并检查临时文件。
+- 多任务涉及改动时，检查切后台再返回、Guest 内首次轻点唤回 Dock、多开重启原容器，以及最后一个任务退出后的悬浮返回按钮。
+- 反馈问题时，可在设置的「关于」中复制诊断摘要，附上复现时间与操作。
 
 ## 致谢
 
