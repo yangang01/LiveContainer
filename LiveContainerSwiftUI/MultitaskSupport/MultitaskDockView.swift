@@ -669,20 +669,24 @@ class AppInfoProvider {
         }
     }
 
-    func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
+    private func runningView(for app: DockAppModel) -> UIView? {
         guard apps.contains(where: { $0 === app }),
               let view = app.view, view.superview === windowHostingView,
               let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
-              controller.appSceneVC?.isAppRunning == true else { return }
+              controller.appSceneVC?.isAppRunning == true else { return nil }
+        return view
+    }
+
+    func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
+        guard let view = runningView(for: app) else { return }
         showAppView(view)
         for candidate in candidates where candidate !== app {
             closeApp(candidate)
         }
     }
 
-    func closeAllTasks() {
-        let tasks = apps
-        guard !tasks.isEmpty else { return }
+    func closeAllTasks(_ tasks: [DockAppModel]) {
+        guard tasks.contains(where: { task in apps.contains { $0 === task } }) else { return }
         DataManager.shared.model.selectedTab = .apps
         returnToContainer()
         for app in tasks {
@@ -779,13 +783,14 @@ class AppInfoProvider {
     
     @discardableResult
     func bringMultitaskViewToFront(uuid: String) -> Bool {
-        guard let view = apps.first(where: { $0.appUUID == uuid })?.view else {
+        guard let app = apps.first(where: { $0.appUUID == uuid }), let view = runningView(for: app) else {
+            syncActiveApp()
             return false
         }
 
         passURLSchemeToView(view)
         showAppView(view)
-        return true
+        return activeAppUUID == uuid
     }
 
     private func showAppView(_ view: UIView) {
@@ -1013,10 +1018,6 @@ public struct MultitaskDockSwiftView: View {
 private struct DockReturnButton: View {
     @EnvironmentObject private var dockManager: MultitaskDockManager
 
-    private var taskCountTitle: String {
-        String.localizedStringWithFormat("lc.multitask.taskCount".loc, dockManager.apps.count)
-    }
-
     var body: some View {
         Button(action: dockManager.returnToContainer) {
             ReturnToContainerButtonView()
@@ -1025,9 +1026,12 @@ private struct DockReturnButton: View {
         .contentShape(.contextMenuPreview, ReturnToContainerButtonView.shape)
         .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
         .contextMenu {
-            if !dockManager.apps.isEmpty {
-                Section(taskCountTitle) {
-                    Button("lc.multitask.closeAllTasks".loc, role: .destructive, action: dockManager.closeAllTasks)
+            let tasks = dockManager.apps
+            if !tasks.isEmpty {
+                Section(String.localizedStringWithFormat("lc.multitask.taskCount".loc, tasks.count)) {
+                    Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
+                        dockManager.closeAllTasks(tasks)
+                    }
                 }
             }
         }
@@ -1161,32 +1165,6 @@ struct ReturnToContainerButtonView: View {
     }
 }
 
-// MARK: - Icon Cache Manager
-class IconCacheManager {
-    static let shared = IconCacheManager()
-    private var cache: [String: UIImage] = [:]
-    private let cacheQueue = DispatchQueue(label: "icon.cache.queue", attributes: .concurrent)
-    
-    private init() {}
-    
-    func getIcon(for key: String) -> UIImage? {
-        return cacheQueue.sync {
-            return cache[key]
-        }
-    }
-    
-    func setIcon(_ icon: UIImage, for key: String) {
-        cacheQueue.async(flags: .barrier) {
-            self.cache[key] = icon
-        }
-    }
-    
-    func clearCache() {
-        cacheQueue.async(flags: .barrier) {
-            self.cache.removeAll()
-        }
-    }
-}
 // MARK: - App Icon View
 @available(iOS 16.0, *)
 struct AppIconView: View {
@@ -1210,14 +1188,22 @@ struct AppIconView: View {
         dockManager.activeAppUUID == app.appUUID
     }
 
+    private var taskName: String {
+        guard dockManager.apps.contains(where: { $0 !== app && $0.appName == app.appName }),
+              let container = app.appInfo?.containers.first(where: { $0.folderName == app.appUUID }),
+              !container.name.isEmpty else { return app.appName }
+        return "\(app.appName) · \(container.name)"
+    }
+
     private var closeTitle: String {
-        String.localizedStringWithFormat("lc.multitask.closeApp".loc, app.appName)
+        String.localizedStringWithFormat("lc.multitask.closeApp".loc, taskName)
     }
 
     var body: some View {
         Button {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
+            if dockManager.bringMultitaskViewToFront(uuid: app.appUUID) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            }
         } label: {
             Group {
                 if isLoading && appIcon == nil {
@@ -1256,10 +1242,10 @@ struct AppIconView: View {
                     }
                 }
             } header: {
-                Text(verbatim: app.appName)
+                Text(verbatim: taskName)
             }
         }
-        .accessibilityLabel(Text(app.appName))
+        .accessibilityLabel(Text(taskName))
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityAction(named: Text(closeTitle)) {
             dockManager.closeApp(app)
@@ -1273,14 +1259,6 @@ struct AppIconView: View {
         let request = UUID()
         iconRequest = request
         let darkModeIcon = self.darkModeIcon
-        let cacheKey = "\(app.appName)_\(app.appUUID)_\(darkModeIcon ? "dark" : "light")"
-        
-        if let cachedIcon = IconCacheManager.shared.getIcon(for: cacheKey) {
-            self.appIcon = cachedIcon
-            self.isLoading = false
-            return
-        }
-        
         isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
             var finalIcon: UIImage?
@@ -1294,9 +1272,6 @@ struct AppIconView: View {
             }
             
             DispatchQueue.main.async {
-                if let icon = finalIcon {
-                    IconCacheManager.shared.setIcon(icon, for: cacheKey)
-                }
                 guard self.iconRequest == request else { return }
                 if let finalIcon { self.appIcon = finalIcon }
                 self.isLoading = false
