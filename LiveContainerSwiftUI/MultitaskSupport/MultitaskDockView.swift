@@ -128,7 +128,7 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
-@objc public class MultitaskDockManager: NSObject, ObservableObject {
+@objc public class MultitaskDockManager: NSObject, ObservableObject, UIGestureRecognizerDelegate {
     @objc public static let shared = MultitaskDockManager()
     
     private var dragStart: (frame: CGRect, onRight: Bool)?
@@ -669,14 +669,13 @@ class AppInfoProvider {
         }
     }
 
-    func closeOtherApps(keeping app: DockAppModel) {
+    func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
         guard apps.contains(where: { $0 === app }),
               let view = app.view, view.superview === windowHostingView,
               let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
               controller.appSceneVC?.isAppRunning == true else { return }
-        let otherApps = apps.filter { $0 !== app }
         showAppView(view)
-        for candidate in otherApps {
+        for candidate in candidates where candidate !== app {
             closeApp(candidate)
         }
     }
@@ -854,17 +853,19 @@ class AppInfoProvider {
         dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
         dockEdgeGestures.removeAll()
         if isVisible, isDockHidden, isDockEnabled(), let keyWindow {
-            let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
-            leftEdgeGesture.edges = .left
-            leftEdgeGesture.cancelsTouchesInView = false
-            keyWindow.addGestureRecognizer(leftEdgeGesture)
-
-            let rightEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
-            rightEdgeGesture.edges = .right
-            rightEdgeGesture.cancelsTouchesInView = false
-            keyWindow.addGestureRecognizer(rightEdgeGesture)
-            dockEdgeGestures = [leftEdgeGesture, rightEdgeGesture]
+            let edgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+            edgeGesture.edges = isDockOnRight ? .right : .left
+            edgeGesture.cancelsTouchesInView = false
+            edgeGesture.delegate = self
+            keyWindow.addGestureRecognizer(edgeGesture)
+            dockEdgeGestures = [edgeGesture]
         }
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let host = gestureRecognizer.view, let dock = hostingController?.viewIfLoaded,
+              dock.superview === host, isVisible, isDockHidden else { return false }
+        return dock.frame.contains(touch.location(in: host))
     }
 
     @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
@@ -885,6 +886,10 @@ class AppInfoProvider {
     }
     
     // MARK: - Multitask Mode Check
+    var canReturnUsingDock: Bool {
+        isDockEnabled() && isVisible && !apps.isEmpty && hostingController?.viewIfLoaded?.window != nil
+    }
+
     private func isDockEnabled() -> Bool {
         let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
         return !UIApplication.shared.supportsMultipleScenes || multitaskMode == .virtualWindow
@@ -1240,13 +1245,18 @@ struct AppIconView: View {
         .frame(width: iconSize, height: iconSize, alignment: .center)
         .contentShape(.contextMenuPreview, iconShape)
         .contextMenu {
-            Button("lc.multitask.closeThisApp".loc, role: .destructive) {
-                dockManager.closeApp(app)
-            }
-            if app.view != nil, dockManager.apps.contains(where: { $0 !== app && $0.view != nil }) {
-                Button("lc.multitask.closeOtherApps".loc, role: .destructive) {
-                    dockManager.closeOtherApps(keeping: app)
+            let others = dockManager.apps.filter { $0 !== app && $0.view != nil }
+            Section {
+                Button("lc.multitask.closeThisApp".loc, role: .destructive) {
+                    dockManager.closeApp(app)
                 }
+                if app.view != nil, !others.isEmpty {
+                    Button(String.localizedStringWithFormat("lc.multitask.keepAndCloseOthers".loc, others.count), role: .destructive) {
+                        dockManager.closeOtherApps(others, keeping: app)
+                    }
+                }
+            } header: {
+                Text(verbatim: app.appName)
             }
         }
         .accessibilityLabel(Text(app.appName))

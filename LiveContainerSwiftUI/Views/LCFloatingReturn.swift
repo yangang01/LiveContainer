@@ -254,9 +254,15 @@ struct LCFloatingReturnSettingsView: View {
                 }
                 .disabled(!enabled)
             } footer: {
-                Text(enabled && availability.isSuppressed
-                     ? "lc.floatingReturn.suppressedByMultitask".loc
-                     : "lc.floatingReturn.desc".loc)
+                if enabled && availability.isSuppressed {
+                    if #available(iOS 16.0, *) {
+                        FloatingReturnPausedFooter()
+                    } else {
+                        Text("lc.floatingReturn.suppressedByMultitask".loc)
+                    }
+                } else {
+                    Text("lc.floatingReturn.desc".loc)
+                }
             }
 
             Section {
@@ -380,5 +386,20 @@ struct LCFloatingReturnSettingsView: View {
                     hiddenApps.sorted(), forKey: LCFloatingReturnPrefs.hiddenAppsKey)
             }
         )
+    }
+}
+
+
+@available(iOS 16.0, *)
+private struct FloatingReturnPausedFooter: View {
+    @ObservedObject private var dock = MultitaskDockManager.shared
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if dock.canReturnUsingDock {
+                Text("lc.floatingReturn.dockReturnHint".loc)
+            }
+            Text("lc.floatingReturn.suppressedByMultitask".loc)
+        }
     }
 }

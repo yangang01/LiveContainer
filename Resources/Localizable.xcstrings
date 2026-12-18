@@ -19419,24 +19419,46 @@
       }
     }
   },
-  "lc.multitask.closeOtherApps" : {
-    "localizations" : {
-      "en" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "Close Other Apps"
+  "lc.multitask.keepAndCloseOthers": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Keep This App, Close Others (%lld)"
         }
       },
-      "zh-Hans" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "关闭其他应用"
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "保留此应用，关闭其余 %lld 个"
         }
       },
-      "zh-Hant" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "關閉其他 App"
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "保留此 App，關閉其餘 %lld 個"
+        }
+      }
+    }
+  },
+  "lc.floatingReturn.dockReturnHint": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Open the Dock and tap the home button to return to LiveContainer."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "展开多任务栏，轻点小屋按钮即可返回 LiveContainer。"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "展開多工列，點一下小屋按鈕即可返回 LiveContainer。"
         }
       }
     }
