@@ -917,7 +917,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
             .coordinateSpace(name: "scroll")
+            .onChange(of: darkModeIcon) { value in
+                if #available(iOS 16.0, *) { MultitaskDockManager.shared.appListUsesDarkIcons = value }
+            }
             .onAppear {
+                if #available(iOS 16.0, *) { MultitaskDockManager.shared.appListUsesDarkIcons = darkModeIcon }
                 if !didAppear {
                     onAppear()
                 }

@@ -19424,19 +19424,19 @@
       "en": {
         "stringUnit": {
           "state": "translated",
-          "value": "Keep This App, Close Others (%lld)"
+          "value": "Close Others (%lld)"
         }
       },
       "zh-Hans": {
         "stringUnit": {
           "state": "translated",
-          "value": "保留此应用，关闭其余 %lld 个"
+          "value": "关闭其余 %lld 个"
         }
       },
       "zh-Hant": {
         "stringUnit": {
           "state": "translated",
-          "value": "保留此 App，關閉其餘 %lld 個"
+          "value": "關閉其餘 %lld 個"
         }
       }
     }

@@ -148,6 +148,8 @@ class AppInfoProvider {
         logger.info("\(event, privacy: .public) tasks=\(self.apps.count) host=\(host != nil) attached=\(attached) tucked=\(self.isDockHidden)")
     }
 
+    @Published var appListUsesDarkIcons: Bool?
+
     var canRevealDock: Bool {
         guard !apps.isEmpty, isDockEnabled() else { return false }
         guard !isDockHidden, isVisible, let dock = hostingController?.viewIfLoaded,
@@ -1188,7 +1190,8 @@ struct AppIconView: View {
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @LCDarkModeIcon private var darkModeIcon: Bool = false
+    @LCDarkModeIcon private var fallbackDarkIcon: Bool = false
+    private var darkModeIcon: Bool { dockManager.appListUsesDarkIcons ?? fallbackDarkIcon }
     @State private var iconRequest = UUID()
 
     
