@@ -47,7 +47,7 @@ public final class DownloadHelper : ObservableObject {
                     print(error)
                     ansError = error
                 }
-                if let tempFileURL {
+                if error == nil, let tempFileURL {
                     do {
                         let fm = FileManager.default
                         print(to)

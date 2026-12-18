@@ -194,7 +194,7 @@ struct LCContainerView : View {
                 removeContainerAlert.close(result: false)
             }
         } message: {
-            Text("lc.container.removeContainerDesc".loc)
+            Text(container.name + "\n" + "lc.container.removeContainerDesc".loc)
         }
         
         .alert("lc.container.deleteData".loc, isPresented: $deleteDataAlert.show) {
@@ -207,7 +207,7 @@ struct LCContainerView : View {
                 deleteDataAlert.close(result: false)
             }
         } message: {
-            Text("lc.container.deleteDataDesc".loc)
+            Text(container.name + "\n" + "lc.container.deleteDataDesc".loc)
         }
         
         .alert("lc.settings.cleanKeychain".loc, isPresented: $removeKeychainAlert.show) {
@@ -220,7 +220,7 @@ struct LCContainerView : View {
                 removeKeychainAlert.close(result: false)
             }
         } message: {
-            Text("lc.container.removeKeychainDesc".loc)
+            Text(container.name + "\n" + "lc.container.removeKeychainDesc".loc)
         }
         .onAppear() {
             container.reloadInfoPlist()
@@ -263,13 +263,23 @@ struct LCContainerView : View {
         delegate.setDefaultContainer(container: container)
     }
     
+    private func containerAvailable() -> Bool {
+        let owner = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName)
+        if let owner = owner ?? (MultitaskManager.isUsing(container: container.folderName) ? "LiveContainer" : nil) {
+            errorInfo = "lc.container.inUseBy %@".localizeWithFormat(owner)
+            errorShow = true
+            return false
+        }
+        return true
+    }
+
     func removeContainer() async {
         if let usingLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
             errorInfo = "lc.container.inUseBy %@".localizeWithFormat(usingLC)
             errorShow = true
             return
         }
-        guard let ans = await removeContainerAlert.open(), ans else {
+        guard let ans = await removeContainerAlert.open(), ans, containerAvailable() else {
             return
         }
         do {
@@ -302,7 +312,7 @@ struct LCContainerView : View {
             errorShow = true
             return
         }
-        guard let ans = await removeKeychainAlert.open(), ans else {
+        guard let ans = await removeKeychainAlert.open(), ans, containerAvailable() else {
             return
         }
         
@@ -315,7 +325,7 @@ struct LCContainerView : View {
             errorShow = true
             return
         }
-        guard let ans = await deleteDataAlert.open(), ans else {
+        guard let ans = await deleteDataAlert.open(), ans, containerAvailable() else {
             return
         }
         do {

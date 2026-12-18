@@ -176,6 +176,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State var installObserver : NSKeyValueObservation?
     
     @State var installOptions: [AppReplaceOption]
+    @StateObject private var signDecision = AlertHelper<String>()
+    @StateObject private var downloadRetry = YesNoHelper()
+    @State private var installFailureDetail = ""
+    @State private var remainingData: [LCContainer] = []
+    @State private var showCleanupFailure = false
+    @State private var cleanupDetail = ""
     @StateObject var installReplaceAlert = AlertHelper<AppReplaceOption>()
     
     @State var webViewOpened = false
@@ -1055,6 +1061,19 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             } // ZStack
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .alert("lc.install.signFailed".loc, isPresented: $signDecision.show) {
+            Button("lc.install.retry".loc) { signDecision.close(result: "retry") }
+            Button("lc.install.keepUnsigned".loc, role: .destructive) { signDecision.close(result: "keep") }
+            Button("lc.common.cancel".loc, role: .cancel) { signDecision.close(result: nil) }
+        } message: { Text(installFailureDetail) }
+        .alert("lc.install.downloadFailed".loc, isPresented: $downloadRetry.show) {
+            Button("lc.install.retry".loc) { downloadRetry.close(result: true) }
+            Button("lc.common.cancel".loc, role: .cancel) { downloadRetry.close(result: false) }
+        } message: { Text(installFailureDetail) }
+        .alert("lc.uninstall.remaining".loc, isPresented: $showCleanupFailure) {
+            Button("lc.install.retry".loc) { cleanUninstalledContainers(remainingData) }
+            Button("lc.common.close".loc, role: .cancel) { remainingData = [] }
+        } message: { Text(cleanupDetail) }
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {
             })
@@ -1086,7 +1105,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 performUninstall(removeData: false)
             }
         } message: {
-            Text("lc.appBanner.deleteDataMsg %@".localizeWithFormat(uninstallTarget?.displayName ?? ""))
+            Text(["lc.appBanner.deleteDataMsg %@".localizeWithFormat(uninstallTarget?.displayName ?? ""), uninstallTarget?.appInfo.containers.map(\.name).joined(separator: "、") ?? ""].joined(separator: "\n"))
         }
         .betterFileImporter(isPresented: $choosingIPA, types: [.ipa, .tipa], multiple: false, callback: { fileUrls in
             Task { await startInstallApp(fileUrls[0]) }
@@ -1383,7 +1402,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         }
         do {
             installed = try await installIpaFile(fileUrl, pendingId: pending.id)
-            try FileManager.default.removeItem(at: fileUrl)
+            if installed { try FileManager.default.removeItem(at: fileUrl) }
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
@@ -1447,7 +1466,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             throw "lc.appList.infoPlistCannotReadError".loc
         }
 
-        var appRelativePath = "\(newAppInfo.bundleIdentifier()!.sanitizeNonACSII()).app"
+        guard let identifier = newAppInfo.bundleIdentifier(), !identifier.isEmpty else { throw "lc.appList.infoPlistCannotReadError".loc }
+        var appRelativePath = "\(identifier.sanitizeNonACSII()).app"
         var outputFolder = LCPath.bundlePath.appendingPathComponent(appRelativePath)
         var appToReplace : LCAppModel? = nil
         // Folder exist! show alert for user to choose which bundle to replace
@@ -1518,55 +1538,74 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
             appRelativePath = installOptionChosen.nameOfFolderToInstall
             appToReplace = installOptionChosen.appToReplace
-            if installOptionChosen.isReplace {
-                try fm.removeItem(at: outputFolder)
-            }
         }
-        // Move it!
-        try fm.moveItem(at: appFolderPath, to: outputFolder)
-        let finalNewApp = LCAppInfo(bundlePath: outputFolder.path)
-        finalNewApp?.relativeBundlePath = appRelativePath
-        
-        guard let finalNewApp else {
-            errorInfo = "lc.appList.appInfoInitError".loc
-            errorShow = true
-            return false
-        }
-        
-        // patch and sign it
-        var signError : String? = nil
-        var signSuccess = false
-        await withUnsafeContinuation({ c in
-            if appToReplace?.uiDontSign ?? false || LCUtils.appGroupUserDefault.bool(forKey: "LCDontSignApp") {
-                finalNewApp.dontSign = true
+        let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: outputFolder.deletingLastPathComponent(), create: true)
+        var preserveBackup = false
+        defer { if !preserveBackup { try? fm.removeItem(at: staging) } }
+        let candidate = staging.appendingPathComponent(outputFolder.lastPathComponent)
+        while true {
+            try fm.copyItem(at: appFolderPath, to: candidate)
+            guard let finalNewApp = LCAppInfo(bundlePath: candidate.path) else {
+                throw "lc.appList.appInfoInitError".loc
             }
-            finalNewApp.patchExecAndSignIfNeed(completionHandler: { success, error in
-                signError = error
-                signSuccess = success
-                c.resume()
-            }, progressHandler: { signProgress in
-                installProgress.addChild(signProgress!, withPendingUnitCount: 20)
-            }, forceSign: false)
-        })
-        
-        // we leave it unsigned even if signing failed
-        if let signError {
-            if signSuccess {
+            finalNewApp.relativeBundlePath = appRelativePath
+            // patch and sign it
+            var signError : String? = nil
+            var signSuccess = false
+            await withUnsafeContinuation({ c in
+                if appToReplace?.uiDontSign ?? false || LCUtils.appGroupUserDefault.bool(forKey: "LCDontSignApp") {
+                    finalNewApp.dontSign = true
+                }
+                finalNewApp.patchExecAndSignIfNeed(completionHandler: { success, error in
+                    signError = error
+                    signSuccess = success
+                    c.resume()
+                }, progressHandler: { signProgress in
+                    if let signProgress { installProgress.addChild(signProgress, withPendingUnitCount: 20) }
+                }, forceSign: false)
+            })
+
+            if !signSuccess {
+                installFailureDetail = signError ?? "lc.install.signFailed".loc
+                switch await signDecision.open() {
+                case "retry":
+                    try fm.removeItem(at: candidate)
+                    continue
+                case "keep": break
+                default: return false
+                }
+            } else if let signError {
                 errorInfo = "\("lc.appList.signSuccessWithError".loc)\n\n\(signError)"
-            } else {
-                errorInfo = signError.loc
+                errorShow = true
             }
-            errorShow = true
+            if let appToReplace {
+                LCAppModel.copy(fromApp: appToReplace, toAppInfo: finalNewApp)
+            } else {
+                // enable SDK version spoof by defalut
+                finalNewApp.spoofSDKVersion = true
+            }
+            finalNewApp.installationDate = Date.now
+
+            break
         }
-        
-        if let appToReplace {
-            LCAppModel.copy(fromApp: appToReplace, toAppInfo: finalNewApp)
+        if appToReplace != nil {
+            guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, outputFolder.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
         } else {
-            // enable SDK version spoof by defalut
-            finalNewApp.spoofSDKVersion = true
+            try fm.moveItem(at: candidate, to: outputFolder)
         }
-        finalNewApp.installationDate = Date.now
-        
+        guard let finalNewApp = LCAppInfo(bundlePath: outputFolder.path) else {
+            if appToReplace != nil {
+                guard renameatx_np(AT_FDCWD, candidate.path, AT_FDCWD, outputFolder.path, UInt32(RENAME_SWAP)) == 0 else {
+                    preserveBackup = true
+                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSFilePathErrorKey: candidate.path])
+                }
+            }
+            throw "lc.appList.appInfoInitError".loc
+        }
+        finalNewApp.relativeBundlePath = appRelativePath
         DispatchQueue.main.async {
             if let appToReplace {
                 let newAppModel = LCAppModel(appInfo: finalNewApp, delegate: self)
@@ -1820,7 +1859,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                     let inboxURL = documentsDirectory.appendingPathComponent("Inbox")
                     shouldDelete = installUrl.deletingLastPathComponent().standardizedFileURL == inboxURL.standardizedFileURL
                 }
-                if shouldDelete {
+                if installed && shouldDelete {
                     try fm.removeItem(at: installUrl)
                 }
             } catch {
@@ -1837,7 +1876,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 try fileManager.removeItem(at: destinationURL)
             }
             
-            try await downloadHelper.download(url: installUrl, to: destinationURL)
+            while true {
+                do {
+                    try await downloadHelper.download(url: installUrl, to: destinationURL)
+                    break
+                } catch {
+                    guard !downloadHelper.cancelled else { return }
+                    installFailureDetail = error.localizedDescription
+                    guard await downloadRetry.open() == true else { return }
+                }
+            }
             if downloadHelper.cancelled {
                 return
             }
@@ -1890,6 +1938,14 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         let appInfo = target.appInfo
         let containers = appInfo.containers
         do {
+            for container in containers {
+                if let owner = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
+                    throw container.name + " — " + "lc.container.inUseBy %@".localizeWithFormat(owner)
+                }
+                if MultitaskManager.isUsing(container: container.folderName) {
+                    throw container.name + " — " + "lc.container.inUseBy %@".localizeWithFormat("LiveContainer")
+                }
+            }
             guard let bundlePath = appInfo.bundlePath() else {
                 throw CocoaError(.fileNoSuchFile)
             }
@@ -1899,17 +1955,37 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             removeApp(app: target)
 
             if removeData {
-                for container in containers {
-                    let dataUUID = container.folderName
-                    try fileManager.removeItem(at: LCPath.dataPath.appendingPathComponent(dataUUID))
-                    LCUtils.removeAppKeychain(dataUUID: dataUUID)
-                    sharedModel.appDataFolderNames.removeAll { $0 == dataUUID }
-                }
+                cleanUninstalledContainers(containers)
             }
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
         }
+    }
+
+    private func cleanUninstalledContainers(_ containers: [LCContainer]) {
+        var failed: [LCContainer] = []
+        var details: [String] = []
+        for container in containers {
+            do {
+                if let owner = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
+                    throw "lc.container.inUseBy %@".localizeWithFormat(owner)
+                }
+                guard !MultitaskManager.isUsing(container: container.folderName) else {
+                    throw "lc.container.inUseBy %@".localizeWithFormat("LiveContainer")
+                }
+                do { try FileManager.default.removeItem(at: container.containerURL) }
+                catch let error as CocoaError where error.code == .fileNoSuchFile { }
+                LCUtils.removeAppKeychain(dataUUID: container.folderName)
+                sharedModel.appDataFolderNames.removeAll { $0 == container.folderName }
+            } catch {
+                failed.append(container)
+                details.append("\(container.name) — \(error.localizedDescription)")
+            }
+        }
+        remainingData = failed
+        cleanupDetail = details.joined(separator: "\n")
+        if !failed.isEmpty { DispatchQueue.main.async { showCleanupFailure = true } }
     }
 
     func changeAppVisibility(app: LCAppModel) {
