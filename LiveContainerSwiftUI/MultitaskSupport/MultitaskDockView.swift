@@ -439,10 +439,51 @@ class AppInfoProvider {
         logState("Edge handle received touch")
     }
 
+    private enum HandlePanIntent { case pending, move, inward, ignore }
+    private var handlePanIntent = HandlePanIntent.pending
+    private var handleStartFraction: CGFloat = 0.5
+    private var handleStartCenter: CGFloat = 0
+
     @objc private func handleRevealPan(_ gesture: UIPanGestureRecognizer) {
-        guard gesture.state == .changed || gesture.state == .ended else { return }
-        let translation = gesture.translation(in: revealWindow)
-        revealDockAfterSwipe(translation, fromRight: isDockOnRight, source: "handle drag")
+        guard isDockHidden, let window = keyWindow, let overlay = revealWindow else { return }
+        let translation = gesture.translation(in: overlay)
+        switch gesture.state {
+        case .began:
+            handlePanIntent = .pending
+            handleStartFraction = verticalFraction
+            handleStartCenter = overlay.handle.convert(overlay.handle.bounds, to: window).midY
+        case .cancelled, .failed:
+            if handlePanIntent == .move {
+                verticalFraction = handleStartFraction
+                applyDockPosition(onRight: isDockOnRight, in: window, animated: false)
+            }
+            return
+        case .changed, .ended:
+            break
+        default:
+            return
+        }
+
+        let horizontal = abs(translation.x)
+        let vertical = abs(translation.y)
+        let inward = isDockOnRight ? -translation.x : translation.x
+        if handlePanIntent == .pending, max(horizontal, vertical) >= 8 {
+            if vertical > horizontal * 1.2 {
+                handlePanIntent = .move
+            } else if horizontal > vertical * 1.2 {
+                handlePanIntent = inward > 0 ? .inward : .ignore
+            }
+        }
+        if handlePanIntent == .inward, inward >= Constants.edgeSwipeThreshold {
+            handlePanIntent = .ignore
+            showDock(animated: false, revealSource: "handle drag")
+        } else if handlePanIntent == .move {
+            let limits = verticalLimits(in: window)
+            guard limits.upperBound > limits.lowerBound else { return }
+            verticalFraction = min(1, max(0, (handleStartCenter + translation.y - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+            applyDockPosition(onRight: isDockOnRight, in: window, animated: false)
+            if gesture.state == .ended { savePlacement(onRight: isDockOnRight) }
+        }
     }
 
     // MARK: - Frame Calculation Helpers
@@ -477,6 +518,10 @@ class AppInfoProvider {
         
         return ans;
 
+    }
+
+    private func savePlacement(onRight: Bool) {
+        LCUtils.appGroupUserDefault.set(["right": onRight, "vertical": Double(verticalFraction)] as [String: Any], forKey: "LCDockPlacement")
     }
 
     private func verticalLimits(in window: UIWindow) -> ClosedRange<CGFloat> {
@@ -724,7 +769,7 @@ class AppInfoProvider {
                 if abs(translation.y) > abs(translation.x), limits.upperBound > limits.lowerBound {
                     verticalFraction = min(1, max(0, (dragged.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
                 }
-                LCUtils.appGroupUserDefault.set(["right": onRight, "vertical": Double(verticalFraction)] as [String: Any], forKey: "LCDockPlacement")
+                savePlacement(onRight: onRight)
             }
             applyDockPosition(onRight: onRight, in: window, animated: true)
             setupEdgeGestureRecognizers()
@@ -922,6 +967,7 @@ public struct MultitaskDockSwiftView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                             }
+                            .scrollDisabled(listHeight <= availableHeight + 0.001)
                             .frame(height: min(listHeight, availableHeight))
                         }
                     }
@@ -1050,7 +1096,7 @@ struct CollapsedDockView: View {
                 )
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
-            Image(systemName: "chevron.up")
+            Image(systemName: dockManager.isDockHidden ? (dockManager.isDockOnRight ? "chevron.left" : "chevron.right") : "chevron.up")
                 .foregroundColor(.white)
                 .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
                 .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
@@ -1225,7 +1271,6 @@ struct AppIconView: View {
             return
         }
         
-        appIcon = nil
         isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
             var finalIcon: UIImage?
@@ -1243,7 +1288,7 @@ struct AppIconView: View {
                     IconCacheManager.shared.setIcon(icon, for: cacheKey)
                 }
                 guard self.iconRequest == request else { return }
-                self.appIcon = finalIcon
+                if let finalIcon { self.appIcon = finalIcon }
                 self.isLoading = false
             }
         }
@@ -1251,17 +1296,12 @@ struct AppIconView: View {
 }
 
 private struct ActiveAppDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-
     var body: some View {
         Circle()
             .fill(Color(red: 0.16, green: 0.84, blue: 0.38))
             .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
             .frame(width: 7, height: 7)
-            .opacity(reduceMotion || !pulse ? 1 : 0.25)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
-            .onAppear { pulse = true }
+
     }
 }
 
