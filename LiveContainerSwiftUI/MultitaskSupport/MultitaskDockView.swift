@@ -576,13 +576,14 @@ class AppInfoProvider {
         }
     }
 
-    func closeOtherApps(keeping app: DockAppModel, candidateIDs: Set<UUID>) {
+    func closeOtherApps(keeping app: DockAppModel) {
         guard apps.contains(where: { $0 === app }),
               let view = app.view, view.superview === windowHostingView,
               let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
               controller.appSceneVC?.isAppRunning == true else { return }
+        let otherApps = apps.filter { $0 !== app }
         showAppView(view)
-        for candidate in apps where candidate !== app && candidateIDs.contains(candidate.id) {
+        for candidate in otherApps {
             closeApp(candidate)
         }
     }
@@ -1065,8 +1066,6 @@ struct AppIconView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     @Environment(\.colorScheme) private var colorScheme
     @State private var iconRequest = UUID()
-    @State private var showCloseOthers = false
-    @State private var closeCandidateIDs: Set<UUID> = []
 
     private var darkModeIcon: Bool { colorScheme == .dark }
     
@@ -1115,16 +1114,10 @@ struct AppIconView: View {
                 dockManager.closeApp(app)
             }
             if app.view != nil, dockManager.apps.contains(where: { $0 !== app && $0.view != nil }) {
-                Button("lc.multitask.closeOtherApps".loc, role: .destructive, action: requestCloseOthers)
+                Button("lc.multitask.closeOtherApps".loc, role: .destructive) {
+                    dockManager.closeOtherApps(keeping: app)
+                }
             }
-        }
-        .confirmationDialog("lc.multitask.confirmCloseOtherApps".loc, isPresented: $showCloseOthers,
-                            titleVisibility: .visible) {
-            Button("lc.multitask.closeOtherApps".loc, role: .destructive) {
-                dockManager.closeOtherApps(keeping: app, candidateIDs: closeCandidateIDs)
-            }
-        } message: {
-            Text(String.localizedStringWithFormat("lc.multitask.keepApp".loc, app.appName))
         }
         .accessibilityLabel(Text(app.appName))
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -1134,11 +1127,6 @@ struct AppIconView: View {
         .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
         .onAppear { loadAppIcon() }
         .onChange(of: darkModeIcon) { _ in loadAppIcon() }
-    }
-
-    private func requestCloseOthers() {
-        closeCandidateIDs = Set(dockManager.apps.filter { $0 !== app }.map(\.id))
-        showCloseOthers = !closeCandidateIDs.isEmpty
     }
 
     private func loadAppIcon() {
