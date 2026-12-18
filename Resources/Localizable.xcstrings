@@ -19331,6 +19331,28 @@
         }
       }
     },
+    "lc.multitask.closeAllTasks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close All Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭所有任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉所有任務"
+          }
+        }
+      }
+    },
     "lc.multitask.closeApp" : {
       "localizations" : {
         "en" : {
@@ -19353,28 +19375,6 @@
         }
       }
     },
-  "lc.multitask.confirmCloseOtherApps" : {
-    "localizations" : {
-      "en" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "Close all other apps?"
-        }
-      },
-      "zh-Hans" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "关闭所有其他应用？"
-        }
-      },
-      "zh-Hant" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "關閉所有其他 App？"
-        }
-      }
-    }
-  },
   "lc.multitask.collapseDock" : {
     "localizations" : {
       "en" : {
@@ -19419,28 +19419,106 @@
       }
     }
   },
-  "lc.multitask.closeOtherApps" : {
-    "localizations" : {
-      "en" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "Close Other Apps"
+  "lc.multitask.keepAndCloseOthers": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Keep This App, Close Others (%lld)"
         }
       },
-      "zh-Hans" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "关闭其他应用"
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "保留此应用，关闭其余 %lld 个"
         }
       },
-      "zh-Hant" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "關閉其他 App"
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "保留此 App，關閉其餘 %lld 個"
         }
       }
     }
   },
+  "lc.floatingReturn.dockReturnHint": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Open the Dock and tap the home button to return to LiveContainer."
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "展开多任务栏，轻点小屋按钮即可返回 LiveContainer。"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "展開多工列，點一下小屋按鈕即可返回 LiveContainer。"
+        }
+      }
+    }
+  },
+    "lc.multitask.previousSessionEnded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The previous multitasking session ended."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次多任务会话已结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次多工階段已結束"
+          }
+        }
+      }
+    },
+    "lc.multitask.taskCount" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共 %lld 个任务"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共 %lld 個任務"
+          }
+        }
+      }
+    },
     "lc.multitask.copyPid" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -19643,28 +19721,6 @@
         }
       }
     },
-  "lc.multitask.keepApp" : {
-    "localizations" : {
-      "en" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "%@ will stay open and move to the foreground."
-        }
-      },
-      "zh-Hans" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "将保留并切换到 %@。"
-        }
-      },
-      "zh-Hant" : {
-        "stringUnit" : {
-          "state" : "translated",
-          "value" : "將保留並切換到 %@。"
-        }
-      }
-    }
-  },
   "lc.multitask.expandDock" : {
     "localizations" : {
       "en" : {
@@ -19687,28 +19743,6 @@
       }
     }
   },
-    "lc.multitask.previousSessionEnded" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The previous multitasking session ended."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上次多任务会话已结束"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上次多工階段已結束"
-          }
-        }
-      }
-    },
     "lc.multitask.returnToContainer" : {
       "localizations" : {
         "en" : {
@@ -22950,66 +22984,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在測試免JIT模式前，你需要先匯入開發者證書。"
-          }
-        }
-      }
-    },
-    "lc.settings.hideCollapsedDock" : {
-      "comment" : "lc.settings.hideCollapsedDock",
-      "extractionState" : "stale",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "إخفاء الرصيف المنهار"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verstecke eingeklapptes Dock"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide Collapsed Dock"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar dock colapsado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer le dock réduit"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ukryj Zwinięty Dok"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Полностью прятать док"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ẩn Dock khi thu gọn"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "隐藏折叠 Dock"
           }
         }
       }
@@ -34099,24 +34073,46 @@
           }
         }
       },
-    "lc.floatingReturn.suppressedByMultitask" : {
+    "lc.floatingReturn.paused" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Floating Return is automatically hidden while multitasking is enabled or an app is running in multitask mode."
+            "value" : "Paused during multitasking"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启自动多任务或有多任务应用运行时，悬浮返回会自动隐藏。"
+            "value" : "多任务期间暂停"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟自動多工或有多工 App 執行時，浮動返回按鈕會自動隱藏。"
+            "value" : "多工期間暫停"
+          }
+        }
+      }
+    },
+    "lc.floatingReturn.suppressedByMultitask" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating Return will appear again according to your settings when the last task exits."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有任务退出后，悬浮返回按钮会按你的设置自动恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有任務結束後，浮動返回按鈕會依照你的設定自動恢復。"
           }
         }
       }

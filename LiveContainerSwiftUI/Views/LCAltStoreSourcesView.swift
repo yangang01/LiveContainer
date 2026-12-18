@@ -724,7 +724,6 @@ struct LCSourcesView: View {
                     groupedList
                 }
             }
-            .floatingMenuSettingsDestination(in: .sources)
             // Automatic drawer placement inside the navigation view so the
             // search bar hides again when scrolling up (the previous
             // .always placement pinned it open).

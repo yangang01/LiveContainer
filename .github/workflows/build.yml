@@ -2,7 +2,8 @@ name: Xcode - Build
 
 on:
   push:
-    tags: ['v*', '[0-9]+.[0-9]+.[0-9]+']
+    branches: [main]
+    tags: ['v*']
     paths-ignore:
       - 'README.md'
       - 'screenshots/**'
@@ -66,7 +67,7 @@ jobs:
       - name: Tar Build Artifact
         run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
       - name: Upload a Build Artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
@@ -89,13 +90,13 @@ jobs:
 
   release:
     name: Publish release for tag
-    if: github.ref_type == 'tag'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v4
         with:
           pattern: '*.ipa'
           merge-multiple: true

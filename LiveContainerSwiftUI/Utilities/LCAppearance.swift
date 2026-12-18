@@ -249,51 +249,26 @@ enum LCTabBarSettings {
     static let minimizeOnScrollStorageKey = "lcTabBarMinimizeOnScroll"
 }
 
-struct LCHomeWallpaper {
-    var image: UIImage?
-    var blur: Double = 0
-    var dim: Double = 0
-    var isVisible: Bool { image != nil }
-}
-
-private struct LCHomeWallpaperKey: EnvironmentKey {
-    static let defaultValue = LCHomeWallpaper()
-}
-
-extension EnvironmentValues {
-    var lcHomeWallpaper: LCHomeWallpaper {
-        get { self[LCHomeWallpaperKey.self] }
-        set { self[LCHomeWallpaperKey.self] = newValue }
-    }
-}
-
-extension View {
-    func homeWallpaper(_ wallpaper: LCHomeWallpaper) -> some View {
-        background {
-            if wallpaper.isVisible {
-                LCHomeBackgroundView(wallpaper: wallpaper)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .homeNavigationBarMaterial(wallpaper.isVisible)
-    }
-
-}
-
+/// Full-screen home background: aspect-fill, center cropped, with the
+/// user's blur and dim applied. Falls back to the system background when
+/// no image is set for the current appearance.
 struct LCHomeBackgroundView: View {
-    let wallpaper: LCHomeWallpaper
+    let fileName: String
+    let blur: Double
+    let dim: Double
+
+    @State private var image: UIImage?
 
     var body: some View {
         GeometryReader { proxy in
-            if let image = wallpaper.image {
+            if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: proxy.size.width, height: proxy.size.height)
-                    .scaleEffect(wallpaper.blur > 0 ? 1.1 : 1.0)
-                    .blur(radius: wallpaper.blur)
-                    .overlay(Color.black.opacity(wallpaper.dim))
+                    .scaleEffect(blur > 0 ? 1.1 : 1.0)
+                    .blur(radius: blur)
+                    .overlay(Color.black.opacity(dim))
                     .overlay(alignment: .top) {
                         // Home-screen style top scrim so the white large
                         // title and status bar stay readable on bright
@@ -306,8 +281,17 @@ struct LCHomeBackgroundView: View {
                         .frame(height: 180)
                     }
                     .clipped()
+            } else {
+                Color(UIColor.systemBackground)
+                    .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
         .ignoresSafeArea()
+        .onAppear {
+            image = LCHomeBackgroundStore.loadImage(fileName: fileName)
+        }
+        .onChange(of: fileName) { newFileName in
+            image = LCHomeBackgroundStore.loadImage(fileName: newFileName)
+        }
     }
 }

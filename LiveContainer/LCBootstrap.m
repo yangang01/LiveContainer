@@ -1,7 +1,7 @@
 #import "FoundationPrivate.h"
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
-#import "../LCOrbit/SDK/LCOrbitBuiltIn.h"
+#import "LCFloatingReturn.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
 
@@ -725,10 +725,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return appError;
     }
 
-    if(!isSideStore) {
-        if (@available(iOS 16.0, *)) {
-            LCOrbitStartBuiltIn();
-        }
+    // Classic guests use the floating return button. Multitask guests use the host's controls.
+    if(!isSideStore && !isLiveProcess) {
+        LCFloatingReturnInstall();
     }
 
     // Go!

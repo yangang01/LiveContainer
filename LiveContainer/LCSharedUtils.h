@@ -1,8 +1,6 @@
 @import Foundation;
 
 @interface LCSharedUtils : NSObject
-+ (void)setFloatingMenuAllowedOnHostTab:(BOOL)allowed;
-+ (BOOL)floatingMenuAllowedOnHostTab;
 + (NSString*) teamIdentifier;
 + (NSString *)appGroupID;
 + (NSURL*) appGroupPath;

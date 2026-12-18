@@ -11,11 +11,11 @@
 #import "PiPManager.h"
 #import "Localization.h"
 #import "LCSharedUtils.h"
-#import "../../LCOrbit/SDK/LCOrbitBuiltIn.h"
 #import "utils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
 
 @interface AppSceneViewController()
+@property(nonatomic, copy) NSString *diagnosticSession;
 @property int resizeDebounceToken;
 @property CFTimeInterval lastResizeRequestTime;
 @property CGPoint normalizedOrigin;
@@ -33,6 +33,16 @@
 @implementation AppSceneViewController
 
 
+- (void)logSessionEvent:(NSString *)event {
+    NSLog(@"[MultitaskSession] session=%@ mode=%@ event=%@ pidProbe=%@",
+          self.diagnosticSession, self.isNativeWindow ? @"native" : @"virtual", event,
+          self.pid <= 0 ? @"unavailable" : (self.isAppRunning ? @"present" : @"not-found"));
+}
+
+- (void)hostLifecycleChanged:(NSNotification *)notification {
+    [self logSessionEvent:notification.name];
+}
+
 - (instancetype)initWithBundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID delegate:(id<AppSceneViewControllerDelegate>)delegate {
     self = [super initWithNibName:nil bundle:nil];
     self.delegate = delegate;
@@ -42,6 +52,12 @@
     self.isAppTerminationCleanUpCalled = false;
     self.isNativeWindow = [NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode" ] == 1;
     
+    self.diagnosticSession = NSUUID.UUID.UUIDString;
+    [self logSessionEvent:@"request-start"];
+    for (NSString *name in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillEnterForegroundNotification]) {
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(hostLifecycleChanged:) name:name object:nil];
+    }
+
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         UIKitFixesInit();
@@ -95,10 +111,12 @@
     
     __weak typeof(self) weakSelf = self;
     [_extension setRequestCancellationBlock:^(NSUUID *uuid, NSError *error) {
+        [weakSelf logSessionEvent:[NSString stringWithFormat:@"request-cancelled(%ld)", (long)error.code]];
         [weakSelf appTerminationCleanUp];
         [weakSelf.delegate appSceneVC:weakSelf didInitializeWithError:error];
     }];
     [_extension setRequestInterruptionBlock:^(NSUUID *uuid) {
+        [weakSelf logSessionEvent:@"request-interrupted"];
         [weakSelf appTerminationCleanUp];
     }];
     [_extension beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *identifier) {
@@ -222,8 +240,6 @@
         [self.contentView addSubview:self.presenter.presentationView];
     }
     [self.view addSubview:_contentView];
-    if([self usesSeparateGuestWindow] && self.view.window.windowScene)
-        LCOrbitMarkNativeGuestScene(self.view.window.windowScene);
     
     // If we have a staging URL scheme, pass it now
     NSString *launchUrl = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
@@ -234,16 +250,13 @@
     
     __weak typeof(self) weakSelf = self;
     [self.extension setRequestInterruptionBlock:^(NSUUID *uuid) {
+        [weakSelf logSessionEvent:@"request-interrupted"];
         [weakSelf appTerminationCleanUp];
     }];
     self.contentView.layer.anchorPoint = CGPointMake(0, 0);
     self.contentView.layer.position = CGPointMake(0, 0);
     
     [self.view.window.windowScene _registerSettingsDiffActionArray:@[self] forKey:self.sceneID];
-}
-
-- (BOOL)usesSeparateGuestWindow {
-    return self.isNativeWindow && ![self.delegate isKindOfClass:DecoratedAppSceneViewController.class];
 }
 
 - (void)terminate {
@@ -351,6 +364,9 @@
         return;
     }
     _isAppTerminationCleanUpCalled = true;
+    [self logSessionEvent:@"exit-cleanup"];
+    [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [NSNotificationCenter.defaultCenter removeObserver:self name:UIApplicationWillEnterForegroundNotification object:nil];
     dispatch_async(dispatch_get_main_queue(), ^{
         if(self.sceneID) {
             [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
@@ -396,7 +412,6 @@
 
 - (void)viewDidMoveToWindow:(UIWindow *)newWindow shouldAppearOrDisappear:(BOOL)appear {
     [super viewDidMoveToWindow:newWindow shouldAppearOrDisappear:appear];
-    if(newWindow.windowScene && [self usesSeparateGuestWindow]) LCOrbitMarkNativeGuestScene(newWindow.windowScene);
     if(!newWindow) {
         if(self.sceneID) {
             [self.view.window.windowScene _unregisterSettingsDiffActionArrayForKey:self.sceneID];

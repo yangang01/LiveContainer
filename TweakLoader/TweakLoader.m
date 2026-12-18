@@ -7,10 +7,6 @@
 static NSString *loadTweakAtURL(NSURL *url) {
     NSString *tweakPath = url.path;
     NSString *tweak = tweakPath.lastPathComponent;
-    // Older installs may still have the standalone copy in their tweak folders.
-    if ([tweak caseInsensitiveCompare:@"LCFloatingMenu.dylib"] == NSOrderedSame) {
-        return nil;
-    }
     if (![tweakPath hasSuffix:@".dylib"] && ![tweakPath hasSuffix:@".framework"]) {
         return nil;
     }

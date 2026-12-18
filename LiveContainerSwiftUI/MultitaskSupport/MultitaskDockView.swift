@@ -9,6 +9,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import Combine
+import OSLog
 
 // MARK: - App Info Provider
 class AppInfoProvider {
@@ -127,7 +128,7 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
-@objc public class MultitaskDockManager: NSObject, ObservableObject {
+@objc public class MultitaskDockManager: NSObject, ObservableObject, UIGestureRecognizerDelegate {
     @objc public static let shared = MultitaskDockManager()
     
     private var dragStart: (frame: CGRect, onRight: Bool)?
@@ -137,6 +138,15 @@ class AppInfoProvider {
     @Published @objc var isCollapsed: Bool = false
     @Published var isDockHidden: Bool = false
     @Published private(set) var isDockOnRight = true
+
+    private var verticalFraction: CGFloat = 0.5
+    private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "LiveContainer", category: "MultitaskDock")
+
+    private func logState(_ event: String) {
+        let host = keyWindow
+        let attached = host != nil && hostingController?.viewIfLoaded?.window === host
+        logger.info("\(event, privacy: .public) tasks=\(self.apps.count) host=\(host != nil) attached=\(attached) tucked=\(self.isDockHidden)")
+    }
 
     var canRevealDock: Bool {
         guard !apps.isEmpty, isDockEnabled() else { return false }
@@ -148,38 +158,14 @@ class AppInfoProvider {
 
     func revealDockFromMenu() {
         guard canRevealDock, dragStart == nil else { return }
-        setDockHidden(false)
-        showDock(animated: false)
+        showDock(animated: false, revealSource: "menu")
     }
 
-    private var hidesEdgeHandle: Bool {
-        LCUtils.appGroupUserDefault.bool(forKey: "LCHideCollapsedDock")
-    }
     @Published var settingsChanged: Bool = false
 
     @objc public var windowHostingView = VirtualWindowsHostView()
-    private var hostingWasHidden: Bool?
     private var dockEdgeGestures: [UIScreenEdgePanGestureRecognizer] = []
-
-    func setFloatingSettingsPresented(_ presented: Bool) {
-        if presented, hostingWasHidden == nil {
-            hostingWasHidden = windowHostingView.isHidden
-            windowHostingView.isHidden = true
-            setupEdgeGestureRecognizers()
-        } else if !presented, let wasHidden = hostingWasHidden {
-            hostingWasHidden = nil
-            windowHostingView.isHidden = wasHidden
-            if isDockEnabled(), !apps.isEmpty {
-                showDock(animated: false)
-            } else {
-                dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
-                dockEdgeGestures.removeAll()
-                hostingController?.view.layer.removeAllAnimations()
-                hostingController?.view.removeFromSuperview()
-                isVisible = false
-            }
-        }
-    }
+    private var revealWindow: DockRevealWindow?
     internal var hostingController: UIHostingController<AnyView>?
 
     public struct Constants {
@@ -191,7 +177,6 @@ class AppInfoProvider {
         static let minCollapsedHeight: CGFloat = 60.0
         static let minCollapsedButtonSize: CGFloat = 44.0
         static let maxCollapsedButtonSize: CGFloat = 80.0
-        static let initialDockShowHeight: CGFloat = 120.0
 
         // MARK: - Margins & Padding
         static let adaptiveWidthVerticalMargin: CGFloat = 20.0
@@ -274,12 +259,15 @@ class AppInfoProvider {
     }
 
     public var keyWindow: UIWindow? {
-        if let host = windowHostingView.window, !apps.isEmpty { return host }
-        let session = DataManager.shared.model.mainWindowSession
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.session == session } ?? scenes.first { $0.activationState == .foregroundActive }
-        return scene?.windows.first { $0.windowLevel == .normal && $0.isKeyWindow }
-            ?? scene?.windows.first { $0.windowLevel == .normal }
+        if !apps.isEmpty, let hostWindow = windowHostingView.window {
+            return hostWindow
+        }
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap(\.windows)
+            .filter { $0.windowLevel == .normal && !$0.isHidden && $0.rootViewController != nil }
+        return windows.first(where: \.isKeyWindow) ?? windows.first
     }
 
     public var safeAreaInsets: UIEdgeInsets {
@@ -295,6 +283,12 @@ class AppInfoProvider {
     
     override init() {
         super.init()
+        if let saved = LCUtils.appGroupUserDefault.dictionary(forKey: "LCDockPlacement"),
+           let right = saved["right"] as? Bool, let fraction = saved["vertical"] as? Double,
+           (0...1).contains(fraction) {
+            isDockOnRight = right
+            verticalFraction = CGFloat(fraction)
+        }
         setupDockView()
         NotificationCenter.default.addObserver(
             self,
@@ -308,10 +302,8 @@ class AppInfoProvider {
             name: UIDevice.orientationDidChangeNotification,
             object: nil
         )
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(taskPresentationChanged),
-            name: Notification.Name("LCOrbitMultitaskMenuRequested"), object: nil
-        )
+        NotificationCenter.default.addObserver(self, selector: #selector(endSession),
+                                               name: .endMultitaskSession, object: nil)
         for notification in [UIApplication.didBecomeActiveNotification,
                              UIScene.didActivateNotification, UIWindow.didBecomeVisibleNotification] {
             NotificationCenter.default.addObserver(
@@ -358,6 +350,7 @@ class AppInfoProvider {
             hostingController?.view.frame = start.frame
             dragStart = nil
         }
+        if !apps.isEmpty { logState("Restoring Dock after activation") }
         showDock(animated: false)
     }
 
@@ -382,7 +375,7 @@ class AppInfoProvider {
         DispatchQueue.main.async {
             let dockView = AnyView(MultitaskDockSwiftView()
                 .environmentObject(self))
-            
+
             self.hostingController = UIHostingController(rootView: dockView)
             self.hostingController?.view.autoresizingMask = [.flexibleTopMargin, .flexibleLeftMargin, .flexibleRightMargin, .flexibleBottomMargin]
             self.hostingController?.view.backgroundColor = .clear
@@ -394,22 +387,103 @@ class AppInfoProvider {
         guard dragStart == nil, let hostingController,
               let keyWindow = hostingController.view.window ?? keyWindow else { return }
 
-        let currentFrame = hostingController.view.frame
-        let onRight = currentFrame.isEmpty || currentFrame.midX > keyWindow.bounds.midX
-        applyDockPosition(onRight: onRight, in: keyWindow, animated: animated)
+        applyDockPosition(onRight: isDockOnRight, in: keyWindow, animated: animated)
     }
 
     private func applyDockPosition(onRight: Bool, in window: UIWindow, animated: Bool) {
         guard let hostingController else { return }
         if isDockOnRight != onRight { isDockOnRight = onRight }
 
-        let width = isDockHidden ? Constants.edgeHandleHitSize : dockWidth
-        let height = isDockHidden ? Constants.edgeHandleHitSize : calculateTargetDockHeight(forWidth: width)
+        let width = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize / 2) : dockWidth
+        let height = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize) : calculateTargetDockHeight(forWidth: width)
         let x = calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
-        let y = calculateTargetY(for: hostingController.view.frame, dockHeight: height, screenHeight: window.bounds.height)
-        hostingController.view.isUserInteractionEnabled = !(isDockHidden && hidesEdgeHandle)
-        applyNewFrame(CGRect(x: x, y: y, width: width, height: height),
-                      for: hostingController, animated: animated)
+        let limits = verticalLimits(in: window)
+        let center = limits.lowerBound + verticalFraction * (limits.upperBound - limits.lowerBound)
+        let y = max(limits.lowerBound, min(center - height / 2, limits.upperBound - height))
+        let frame = CGRect(x: x, y: y, width: width, height: height)
+        hostingController.view.isUserInteractionEnabled = !isDockHidden
+        applyNewFrame(frame, for: hostingController, animated: animated)
+        updateRevealHandle(in: window, frame: frame, onRight: onRight)
+    }
+
+    private func updateRevealHandle(in window: UIWindow, frame: CGRect, onRight: Bool) {
+        guard isVisible, isDockHidden, !apps.isEmpty, let scene = window.windowScene else {
+            revealWindow?.isHidden = true
+            return
+        }
+
+        // The Guest can receive touches even where the SwiftUI Dock is visible.
+        // Give the small handle its own non-key window with pass-through outside it.
+        if revealWindow?.windowScene !== scene {
+            revealWindow?.isHidden = true
+            let icon = CollapsedDockView()
+                .environmentObject(self)
+                .opacity(0.46)
+            let overlay = DockRevealWindow(windowScene: scene, icon: AnyView(icon))
+            overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
+            overlay.handle.addTarget(self, action: #selector(handleTouchBegan), for: .touchDown)
+            overlay.handle.addTarget(self, action: #selector(showDockFromHidden), for: .touchUpInside)
+            overlay.handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handleRevealPan(_:))))
+            revealWindow = overlay
+        }
+        guard let revealWindow, let surface = revealWindow.rootViewController?.view else { return }
+        revealWindow.frame = scene.coordinateSpace.bounds
+        revealWindow.layoutIfNeeded()
+        revealWindow.placeHandle(in: window.convert(frame, to: surface),
+                                 iconSize: adaptiveIconSize, onRight: onRight)
+        if revealWindow.isHidden { logState("Edge handle presented") }
+        revealWindow.isHidden = false
+    }
+
+    @objc private func handleTouchBegan() {
+        logState("Edge handle received touch")
+    }
+
+    private enum HandlePanIntent { case pending, move, inward, ignore }
+    private var handlePanIntent = HandlePanIntent.pending
+    private var handleStartFraction: CGFloat = 0.5
+    private var handleStartCenter: CGFloat = 0
+
+    @objc private func handleRevealPan(_ gesture: UIPanGestureRecognizer) {
+        guard isDockHidden, let window = keyWindow, let overlay = revealWindow else { return }
+        let translation = gesture.translation(in: overlay)
+        switch gesture.state {
+        case .began:
+            handlePanIntent = .pending
+            handleStartFraction = verticalFraction
+            handleStartCenter = overlay.handle.convert(overlay.handle.bounds, to: window).midY
+        case .cancelled, .failed:
+            if handlePanIntent == .move {
+                verticalFraction = handleStartFraction
+                applyDockPosition(onRight: isDockOnRight, in: window, animated: false)
+            }
+            return
+        case .changed, .ended:
+            break
+        default:
+            return
+        }
+
+        let horizontal = abs(translation.x)
+        let vertical = abs(translation.y)
+        let inward = isDockOnRight ? -translation.x : translation.x
+        if handlePanIntent == .pending, max(horizontal, vertical) >= 8 {
+            if vertical > horizontal * 1.2 {
+                handlePanIntent = .move
+            } else if horizontal > vertical * 1.2 {
+                handlePanIntent = inward > 0 ? .inward : .ignore
+            }
+        }
+        if handlePanIntent == .inward, inward >= Constants.edgeSwipeThreshold {
+            handlePanIntent = .ignore
+            showDock(animated: false, revealSource: "handle drag")
+        } else if handlePanIntent == .move {
+            let limits = verticalLimits(in: window)
+            guard limits.upperBound > limits.lowerBound else { return }
+            verticalFraction = min(1, max(0, (handleStartCenter + translation.y - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+            applyDockPosition(onRight: isDockOnRight, in: window, animated: false)
+            if gesture.state == .ended { savePlacement(onRight: isDockOnRight) }
+        }
     }
 
     // MARK: - Frame Calculation Helpers
@@ -446,17 +520,13 @@ class AppInfoProvider {
 
     }
 
-    private func calculateTargetY(for currentFrame: CGRect, dockHeight: CGFloat, screenHeight: CGFloat) -> CGFloat {
-        let safeAreaMinY = self.safeAreaInsets.top + Constants.dockVerticalMargin
-        let safeAreaMaxY = screenHeight - self.safeAreaInsets.bottom - dockHeight - Constants.dockVerticalMargin
-        
-        if currentFrame.height > 0 {
-            let desiredY = currentFrame.midY - dockHeight / 2
-            return max(safeAreaMinY, min(safeAreaMaxY, desiredY))
-        } else {
-            let safeAreaCenterY = safeAreaMinY + (safeAreaMaxY - safeAreaMinY) / 2
-            return max(safeAreaMinY, min(safeAreaMaxY, safeAreaCenterY - dockHeight / 2))
-        }
+    private func savePlacement(onRight: Bool) {
+        LCUtils.appGroupUserDefault.set(["right": onRight, "vertical": Double(verticalFraction)] as [String: Any], forKey: "LCDockPlacement")
+    }
+
+    private func verticalLimits(in window: UIWindow) -> ClosedRange<CGFloat> {
+        let top = window.safeAreaInsets.top + Constants.dockVerticalMargin
+        return top...max(top, window.bounds.height - window.safeAreaInsets.bottom - Constants.dockVerticalMargin)
     }
 
     private func applyNewFrame(_ newFrame: CGRect, for hostingController: UIHostingController<AnyView>, animated: Bool) {
@@ -486,24 +556,39 @@ class AppInfoProvider {
             self.syncActiveApp()
 
             if self.apps.isEmpty {
+                self.returnToContainer()
                 self.hideDock()
             } else if self.isVisible {
                 self.updateDockFrame()
             }
         }
     }
-    
+
     @objc public func showDock() {
         showDock(animated: true)
     }
 
-    private func showDock(animated: Bool) {
+    private func showDock(animated: Bool, revealSource: String? = nil) {
         DispatchQueue.main.async {
-            guard self.hostingWasHidden == nil, self.isDockEnabled(), !self.apps.isEmpty,
-                  self.dragStart == nil, let hostingController = self.hostingController,
+            let revealing = revealSource != nil
+            if let revealSource {
+                self.logState("Reveal requested via " + revealSource)
+                if revealSource != "menu", !self.isDockHidden { return }
+            }
+            guard self.isDockEnabled(), !self.apps.isEmpty,
+                  revealing || self.dragStart == nil, let hostingController = self.hostingController,
                   let keyWindow = self.keyWindow, !keyWindow.isHidden,
-                  keyWindow.windowScene?.activationState == .foregroundActive else { return }
+                  let scene = keyWindow.windowScene,
+                  scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else {
+                if revealing || !self.apps.isEmpty { self.logState("Dock presentation unavailable") }
+                return
+            }
 
+            if revealing {
+                self.dragStart = nil
+                self.setDockHidden(false)
+                self.isCollapsed = false
+            }
             self.syncActiveApp()
             let dockView = hostingController.view!
             let wasVisible = self.isVisible && dockView.superview === keyWindow
@@ -518,25 +603,11 @@ class AppInfoProvider {
             dockView.transform = .identity
             dockView.isHidden = false
 
-            let screenBounds = keyWindow.bounds
-            let currentDockWidth = self.dockWidth
-            let initialHeight = Constants.initialDockShowHeight
-            
-            // Reuse the last position when settings temporarily detached the Dock.
-            if hostingController.view.superview !== keyWindow {
-                hostingController.view.transform = .identity
-                hostingController.view.removeFromSuperview()
-                keyWindow.addSubview(hostingController.view)
-                if hostingController.view.frame.isEmpty {
-                    hostingController.view.frame = CGRect(
-                        x: screenBounds.width - currentDockWidth,
-                        y: (screenBounds.height - initialHeight) / 2,
-                        width: currentDockWidth,
-                        height: initialHeight
-                    )
-                }
+            if dockView.superview !== keyWindow {
+                dockView.removeFromSuperview()
+                keyWindow.addSubview(dockView)
             }
-            
+
             keyWindow.bringSubviewToFront(dockView)
             self.updateDockFrame(animated: false)
             self.setupEdgeGestureRecognizers()
@@ -544,13 +615,21 @@ class AppInfoProvider {
             guard animated else {
                 hostingController.view.alpha = 1
                 hostingController.view.transform = .identity
+                if revealing {
+                    if dockView.window === keyWindow && dockView.frame.intersects(keyWindow.bounds) {
+                        self.logState("Dock expanded")
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    } else {
+                        self.logState("Dock outside host")
+                    }
+                }
                 return
             }
-            
+
             hostingController.view.alpha = 0
             let initialScale = Constants.initialScale
             hostingController.view.transform = CGAffineTransform(scaleX: initialScale, y: initialScale)
-            
+
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
                 delay: 0,
@@ -563,12 +642,13 @@ class AppInfoProvider {
             }
         }
     }
-    
+
     @objc public func hideDock() {
         guard isVisible, let hostingController = hostingController else { return }
-        
+
         DispatchQueue.main.async {
             guard self.isVisible, self.apps.isEmpty else { return }
+            self.revealWindow?.isHidden = true
             self.dragStart = nil
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
@@ -589,15 +669,29 @@ class AppInfoProvider {
         }
     }
 
-    func closeOtherApps(keeping app: DockAppModel, candidateIDs: Set<UUID>) {
+    private func runningView(for app: DockAppModel) -> UIView? {
         guard apps.contains(where: { $0 === app }),
-              let view = app.view, let window = view.window,
+              let view = app.view, view.superview === windowHostingView,
               let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
-              controller.appSceneVC?.isAppRunning == true else { return }
-        animateViewAppearance(view, from: nil, in: window)
-        syncActiveApp()
-        for candidate in apps where candidate !== app && candidateIDs.contains(candidate.id) {
+              controller.appSceneVC?.isAppRunning == true else { return nil }
+        return view
+    }
+
+    func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
+        guard let view = runningView(for: app) else { return }
+        showAppView(view)
+        guard activeAppUUID == app.appUUID else { return }
+        for candidate in candidates where candidate !== app {
             closeApp(candidate)
+        }
+    }
+
+    func closeAllTasks(_ tasks: [DockAppModel]) {
+        guard tasks.contains(where: { task in apps.contains { $0 === task } }) else { return }
+        DataManager.shared.model.selectedTab = .apps
+        returnToContainer()
+        for app in tasks {
+            closeApp(app)
         }
     }
 
@@ -606,9 +700,21 @@ class AppInfoProvider {
         (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
     }
 
+    @objc private func endSession() {
+        returnToContainer()
+        dragStart = nil
+        isVisible = false
+        hostingController?.view.isHidden = true
+        revealWindow?.isHidden = true
+        setupEdgeGestureRecognizers()
+        for app in apps {
+            closeApp(app)
+        }
+    }
+
     func returnToContainer() {
-        activeAppUUID = nil
-        minimizeAllWindows()
+        windowHostingView.isHidden = true
+        syncActiveApp()
     }
 
     @objc public func animateFrame(to finalFrame: CGRect) {
@@ -662,6 +768,13 @@ class AppInfoProvider {
                 }
             }
 
+            if completed {
+                let limits = verticalLimits(in: window)
+                if abs(translation.y) > abs(translation.x), limits.upperBound > limits.lowerBound {
+                    verticalFraction = min(1, max(0, (dragged.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+                }
+                savePlacement(onRight: onRight)
+            }
             applyDockPosition(onRight: onRight, in: window, animated: true)
             setupEdgeGestureRecognizers()
         default:
@@ -669,20 +782,22 @@ class AppInfoProvider {
         }
     }
     
-    // Find and bring corresponding multitask view to front
-    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
-        guard hostingWasHidden == nil,
-              let app = apps.first(where: { $0.appUUID == uuid }) else { return false }
-        if let targetView = app.view, let window = targetView.window {
-            passURLSchemeToView(targetView)
-            animateViewAppearance(targetView, from: center, in: window)
+    @discardableResult
+    func bringMultitaskViewToFront(uuid: String) -> Bool {
+        guard let app = apps.first(where: { $0.appUUID == uuid }), let view = runningView(for: app) else {
             syncActiveApp()
-            return true
+            return false
         }
-        if #available(iOS 16.1, *), app.view == nil {
-            return MultitaskWindowManager.openExistingAppWindow(dataUUID: uuid)
-        }
-        return false
+
+        passURLSchemeToView(view)
+        showAppView(view)
+        return activeAppUUID == uuid
+    }
+
+    private func showAppView(_ view: UIView) {
+        windowHostingView.bringSubviewToFront(view)
+        windowHostingView.isHidden = false
+        syncActiveApp()
     }
 
     private func passURLSchemeToView(_ view: UIView) {
@@ -694,126 +809,25 @@ class AppInfoProvider {
         }
     }
 
-    private func animateViewAppearance(_ view: UIView, from center: CGPoint?, in window: UIWindow) {
-        let isHidden = view.isHidden || view.alpha < 0.1
-        let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController
-        let isMaximized = decoratedVC?.isMaximized ?? false
-        
-        // when a fullscreen multitask app is brought to front, optionally hide other windows
-        if UserDefaults.lcShared().bool(forKey: "LCMaxOneAppOnStage") && isMaximized {
-            MultitaskDockManager.shared.minimizeAllWindows(except: decoratedVC)
-        }
-        
-        if isHidden {
-            view.layer.removeAllAnimations()
-            view.isHidden = true
-            view.transform = .identity
-            let origFrame = view.frame
-            let pipManager = PiPManager.shared!
-            if let decoratedVC = view._viewDelegate(), pipManager.isPiP(withDecoratedVC: decoratedVC) {
-                pipManager.stopPiP()
-            } else {
-                view.transform = CGAffineTransform(scaleX: 0.1, y: 0.1)
-                view.isHidden = false
-                let smaller = min(view.frame.size.width, view.frame.size.height)
-                view.frame.size = CGSize(width: smaller, height: smaller)
-                if let center { view.center = center }
-            }
-            
-            self.bringViewToFront(view, in: window)
-            UIView.animate(
-                withDuration: Constants.standardAnimationDuration,
-                delay: 0,
-                usingSpringWithDamping: 1.0,
-                initialSpringVelocity: 0,
-                options: .curveEaseInOut,
-                animations: {
-                    view.alpha = 1.0
-                    view.transform = .identity
-                    view.frame = origFrame
-                }
-            )
-        } else {
-            bringViewToFront(view, in: window)
-            
-            UIView.animate(withDuration: Constants.shortAnimationDuration1, animations: {
-                let scale = Constants.bringToFrontScale
-                view.transform = CGAffineTransform(scaleX: scale, y: scale)
-            }) { _ in
-                UIView.animate(withDuration: Constants.shortAnimationDuration2) {
-                    view.transform = .identity
-                }
-            }
-        }
-    }
-
-    private func bringViewToFront(_ view: UIView, in window: UIWindow) {
-        if let superview = view.superview {
-            superview.bringSubviewToFront(view)
-        }
-        if let windowSuperview = window.superview {
-            windowSuperview.bringSubviewToFront(window)
-        }
-    }
-    
-    // Get view's dataUUID property through reflection
-    private func getDataUUID(from view: UIView) -> String? {
-        let mirror = Mirror(reflecting: view)
-        
-        if let child = (mirror.children.first { $0.label == "dataUUID" })?.value as? String {
-            return child
-        }
-        
-        if view.responds(to: NSSelectorFromString("dataUUID")) {
-            return view.value(forKey: "dataUUID") as? String
-        }
-        
-        return nil
-    }
-    
     @objc public func addRunningAppWithInfo(_ appInfo: LCAppInfo?, appUUID: String, view: UIView?) {
         let appName = appInfo?.displayName() ?? "Unknown App"
         let appModel = DockAppModel(appName: appName, appUUID: appUUID, appInfo: appInfo, view: view)
         
         DispatchQueue.main.async {
-            guard !self.apps.contains(where: { $0.appUUID == appUUID }) else { return }
+            guard self.isDockEnabled(), view != nil,
+                  !self.apps.contains(where: { $0.appUUID == appUUID }) else { return }
             self.apps.append(appModel)
             self.syncActiveApp()
             self.showDock()
         }
     }
-    
-    @objc(minimizeAllWindowsExcept:) public func minimizeAllWindows(except: DecoratedAppSceneViewController? = nil) {
-        DispatchQueue.main.async {
-            self.apps.forEach { app in
-                if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
-                   vc != except {
-                    app.view?.layer.removeAllAnimations()
-                    vc.minimizeWindow()
-                }
-            }
-            self.syncActiveApp()
-        }
-    }
-    
+
     @objc public func toggleDockCollapse() {
-        DispatchQueue.main.async {
-            self.isCollapsed.toggle()
-            self.updateDockFrame()
-            self.notifyDockCollapseChanged()
-        }
+        isCollapsed.toggle()
+        updateDockFrame()
     }
-    
-    @objc public func notifyDockCollapseChanged() {
-        self.updateDockFrame()
-        // find fullscreen apps and hide its UINavigationBar
-        self.apps.forEach { app in
-            if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController, vc.isMaximized {
-                vc.updateVerticalConstraints()
-            }
-        }
-    }
-    
+
+    // Toggle dock hide/show state
     private func setDockHidden(_ hidden: Bool) {
         if hidden { isCollapsed = true }
         isDockHidden = hidden
@@ -829,12 +843,7 @@ class AppInfoProvider {
     }
     
     @objc public func showDockFromHidden() {
-        DispatchQueue.main.async {
-            guard self.dragStart == nil, self.isDockHidden else { return }
-            self.setDockHidden(false)
-            self.showDock()
-            self.setupEdgeGestureRecognizers()
-        }
+        showDock(animated: false, revealSource: "handle tap")
     }
     
     @objc public func hideDockToSide() {
@@ -849,35 +858,89 @@ class AppInfoProvider {
     private func setupEdgeGestureRecognizers() {
         dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
         dockEdgeGestures.removeAll()
-        if hostingWasHidden == nil, isDockHidden, isDockEnabled(), let keyWindow {
-            let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
-            leftEdgeGesture.edges = .left
-            keyWindow.addGestureRecognizer(leftEdgeGesture)
-            
-            let rightEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
-            rightEdgeGesture.edges = .right
-            keyWindow.addGestureRecognizer(rightEdgeGesture)
-            dockEdgeGestures = [leftEdgeGesture, rightEdgeGesture]
+        if isVisible, isDockHidden, isDockEnabled(), let keyWindow {
+            let edgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+            edgeGesture.edges = isDockOnRight ? .right : .left
+            edgeGesture.cancelsTouchesInView = false
+            edgeGesture.delegate = self
+            keyWindow.addGestureRecognizer(edgeGesture)
+            dockEdgeGestures = [edgeGesture]
         }
     }
-    
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let host = gestureRecognizer.view, let dock = hostingController?.viewIfLoaded,
+              dock.superview === host, isVisible, isDockHidden else { return false }
+        return dock.frame.contains(touch.location(in: host))
+    }
+
     @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard dragStart == nil, hostingWasHidden == nil, isDockEnabled(), isDockHidden,
+        guard dragStart == nil, isVisible, isDockEnabled(), isDockHidden,
               gesture.state == .began || gesture.state == .changed else {
             return
         }
         
         let translation = gesture.translation(in: gesture.view)
-        let swipeDistance = abs(translation.x)
-        
-        if swipeDistance > Constants.edgeSwipeThreshold {
-            showDockFromHidden()
+        revealDockAfterSwipe(translation, fromRight: gesture.edges == .right, source: "edge swipe")
+    }
+
+    func revealDockAfterSwipe(_ translation: CGPoint, fromRight: Bool, source: String) {
+        let inward = fromRight ? -translation.x : translation.x
+        if inward >= Constants.edgeSwipeThreshold, inward > abs(translation.y) {
+            showDock(animated: false, revealSource: source)
         }
     }
     
     // MARK: - Multitask Mode Check
+    var canReturnUsingDock: Bool {
+        isDockEnabled() && isVisible && !apps.isEmpty && hostingController?.viewIfLoaded?.window != nil
+    }
+
     private func isDockEnabled() -> Bool {
-        LCFloatingMenuMultitaskingEnabled() && LCFloatingMenuSwitcherMode() == 0
+        let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
+        return !UIApplication.shared.supportsMultipleScenes || multitaskMode == .virtualWindow
+    }
+}
+
+@available(iOS 16.0, *)
+private final class DockRevealWindow: UIWindow {
+    let handle = UIButton(type: .custom)
+    private let iconController: UIHostingController<AnyView>
+
+    override var canBecomeKey: Bool { false }
+
+    init(windowScene: UIWindowScene, icon: AnyView) {
+        iconController = UIHostingController(rootView: icon)
+        super.init(windowScene: windowScene)
+        backgroundColor = .clear
+        isOpaque = false
+        let controller = UIViewController()
+        controller.view.backgroundColor = .clear
+        rootViewController = controller
+        handle.accessibilityLabel = "lc.multitask.expandDock".loc
+        handle.clipsToBounds = true
+        controller.view.addSubview(handle)
+        controller.addChild(iconController)
+        iconController.view.backgroundColor = .clear
+        iconController.view.isUserInteractionEnabled = false
+        iconController.view.accessibilityElementsHidden = true
+        handle.addSubview(iconController.view)
+        iconController.didMove(toParent: controller)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func placeHandle(in frame: CGRect, iconSize: CGFloat, onRight: Bool) {
+        handle.frame = frame
+        let half = iconSize / 2
+        let x = onRight ? frame.width - half : -half
+        iconController.view.frame = CGRect(x: x, y: (frame.height - iconSize) / 2,
+                                           width: iconSize, height: iconSize)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        return hit === handle || hit.isDescendant(of: handle) ? hit : nil
     }
 }
 
@@ -885,25 +948,10 @@ class AppInfoProvider {
 @available(iOS 16.0, *)
 public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     
     public var body: some View {
         GeometryReader { g in
-            if dockManager.isDockHidden {
-                if !hideCollapsedDock {
-                    Button(action: dockManager.showDockFromHidden) {
-                        Capsule()
-                            .fill(.secondary)
-                            .frame(width: 6, height: 24)
-                            .padding(.horizontal, 3)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity,
-                                   alignment: dockManager.isDockOnRight ? .trailing : .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("lc.multitask.revealDock".loc))
-                }
-            } else {
+            if !dockManager.isDockHidden {
                 VStack(spacing: 8) {
                     if dockManager.isCollapsed {
                         CollapsedDockView()
@@ -915,24 +963,23 @@ public struct MultitaskDockSwiftView: View {
                                 .modifier(DockDragHandle(label: "lc.multitask.collapseDock".loc,
                                                          action: dockManager.toggleDockCollapse))
 
-                            Button(action: dockManager.returnToContainer) {
-                                ReturnToContainerButtonView()
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
+                            DockReturnButton()
 
-                            ScrollView {
-                                LazyVStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
+                            let spacing = MultitaskDockManager.Constants.dockContentSpacing
+                            let iconSize = dockManager.adaptiveIconSize
+                            let listHeight = CGFloat(dockManager.apps.count) * iconSize
+                                + CGFloat(max(0, dockManager.apps.count - 1)) * spacing
+                            let availableHeight = max(0, g.size.height - 2 * (dockManager.contentPadding + iconSize + spacing))
+                            ScrollView(showsIndicators: false) {
+                                LazyVStack(spacing: spacing) {
                                     ForEach(dockManager.apps) { app in
                                         AppIconView(app: app)
                                     }
                                 }
                                 .frame(maxWidth: .infinity)
                             }
-                            .frame(maxHeight: max(0, g.size.height - 2 * (
-                                dockManager.contentPadding + dockManager.adaptiveIconSize
-                                + MultitaskDockManager.Constants.dockContentSpacing
-                            )))
+                            .scrollDisabled(listHeight <= availableHeight + 0.001)
+                            .frame(height: min(listHeight, availableHeight))
                         }
                     }
                 }
@@ -966,6 +1013,30 @@ public struct MultitaskDockSwiftView: View {
     }
 
     public init() {}
+}
+
+@available(iOS 16.0, *)
+private struct DockReturnButton: View {
+    @EnvironmentObject private var dockManager: MultitaskDockManager
+
+    var body: some View {
+        Button(action: dockManager.returnToContainer) {
+            ReturnToContainerButtonView()
+        }
+        .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, ReturnToContainerButtonView.shape)
+        .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
+        .contextMenu {
+            let tasks = dockManager.apps
+            if !tasks.isEmpty {
+                Section(String.localizedStringWithFormat("lc.multitask.taskCount".loc, tasks.count)) {
+                    Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
+                        dockManager.closeAllTasks(tasks)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @available(iOS 16.0, *)
@@ -1019,7 +1090,7 @@ private struct DockHandleGestures: UIViewRepresentable {
 @available(iOS 16.0, *)
 struct CollapsedDockView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
-    
+
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8)
@@ -1035,7 +1106,7 @@ struct CollapsedDockView: View {
                 )
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
-            Image(systemName: "chevron.up")
+            Image(systemName: dockManager.isDockHidden ? (dockManager.isDockOnRight ? "chevron.left" : "chevron.right") : "chevron.up")
                 .foregroundColor(.white)
                 .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
                 .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
@@ -1075,11 +1146,12 @@ struct CollapseButtonView: View {
 // MARK: - Minimize All Button View
 @available(iOS 16.0, *)
 struct ReturnToContainerButtonView: View {
+    static let shape = RoundedRectangle(cornerRadius: 8)
     @EnvironmentObject var dockManager: MultitaskDockManager
     
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8)
+            Self.shape
                 .fill(Color.gray.opacity(0.8))
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
@@ -1088,38 +1160,12 @@ struct ReturnToContainerButtonView: View {
                 .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .semibold))
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.white.opacity(0.2), lineWidth: 1)
+            Self.shape
+                .strokeBorder(Color.white.opacity(0.2), lineWidth: 1)
         )
     }
 }
 
-// MARK: - Icon Cache Manager
-class IconCacheManager {
-    static let shared = IconCacheManager()
-    private var cache: [String: UIImage] = [:]
-    private let cacheQueue = DispatchQueue(label: "icon.cache.queue", attributes: .concurrent)
-    
-    private init() {}
-    
-    func getIcon(for key: String) -> UIImage? {
-        return cacheQueue.sync {
-            return cache[key]
-        }
-    }
-    
-    func setIcon(_ icon: UIImage, for key: String) {
-        cacheQueue.async(flags: .barrier) {
-            self.cache[key] = icon
-        }
-    }
-    
-    func clearCache() {
-        cacheQueue.async(flags: .barrier) {
-            self.cache.removeAll()
-        }
-    }
-}
 // MARK: - App Icon View
 @available(iOS 16.0, *)
 struct AppIconView: View {
@@ -1127,29 +1173,38 @@ struct AppIconView: View {
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @Environment(\.colorScheme) private var colorScheme
+    @LCDarkModeIcon private var darkModeIcon: Bool = false
     @State private var iconRequest = UUID()
-    @State private var showCloseOthers = false
-    @State private var closeCandidateIDs: Set<UUID> = []
 
-    private var darkModeIcon: Bool { colorScheme == .dark }
     
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
     }
     
+    private var iconShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: iconSize * IconImageView.cornerRadiusRatio, style: .continuous)
+    }
+
     private var isActive: Bool {
         dockManager.activeAppUUID == app.appUUID
     }
 
+    private var taskName: String {
+        guard dockManager.apps.contains(where: { $0 !== app && $0.appName == app.appName }),
+              let container = app.appInfo?.containers.first(where: { $0.folderName == app.appUUID }),
+              !container.name.isEmpty else { return app.appName }
+        return "\(app.appName) · \(container.name)"
+    }
+
     private var closeTitle: String {
-        String.localizedStringWithFormat("lc.multitask.closeApp".loc, app.appName)
+        String.localizedStringWithFormat("lc.multitask.closeApp".loc, taskName)
     }
 
     var body: some View {
         Button {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
+            if dockManager.bringMultitaskViewToFront(uuid: app.appUUID) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            }
         } label: {
             Group {
                 if isLoading && appIcon == nil {
@@ -1157,11 +1212,10 @@ struct AppIconView: View {
                 } else if let icon = appIcon {
                     IconImageView(icon: icon)
                 } else {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(Color.gray.opacity(0.3))
+                    iconShape.fill(Color.gray.opacity(0.3))
                 }
             }
-            .frame(width: iconSize, height: iconSize)
+            .frame(width: iconSize, height: iconSize, alignment: .center)
             .overlay(alignment: .bottomLeading) {
                 if isActive {
                     ActiveAppDot()
@@ -1170,31 +1224,29 @@ struct AppIconView: View {
                         .accessibilityHidden(true)
                 }
             }
+            .clipShape(iconShape)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: iconSize * 0.22, style: .continuous))
+        // Anchor the system lift to the icon square, without the outer shadow.
+        .frame(width: iconSize, height: iconSize, alignment: .center)
+        .contentShape(.contextMenuPreview, iconShape)
         .contextMenu {
-            Button(role: .destructive) {
-                dockManager.closeApp(app)
-            } label: {
-                Label("lc.multitask.closeThisApp".loc, systemImage: "xmark")
-            }
-            if app.view != nil, dockManager.apps.contains(where: { $0 !== app && $0.view != nil }) {
-                Button(role: .destructive, action: requestCloseOthers) {
-                    Label("lc.multitask.closeOtherApps".loc, systemImage: "xmark.circle")
+            let others = dockManager.apps.filter { $0 !== app && $0.view != nil }
+            Section {
+                Button("lc.multitask.closeThisApp".loc, role: .destructive) {
+                    dockManager.closeApp(app)
                 }
+                if app.view != nil, !others.isEmpty {
+                    Button(String.localizedStringWithFormat("lc.multitask.keepAndCloseOthers".loc, others.count), role: .destructive) {
+                        dockManager.closeOtherApps(others, keeping: app)
+                    }
+                }
+            } header: {
+                Text(verbatim: taskName)
             }
         }
-        .confirmationDialog("lc.multitask.confirmCloseOtherApps".loc, isPresented: $showCloseOthers,
-                            titleVisibility: .visible) {
-            Button("lc.multitask.closeOtherApps".loc, role: .destructive) {
-                dockManager.closeOtherApps(keeping: app, candidateIDs: closeCandidateIDs)
-            }
-        } message: {
-            Text(String.localizedStringWithFormat("lc.multitask.keepApp".loc, app.appName))
-        }
-        .accessibilityLabel(Text(app.appName))
+        .accessibilityLabel(Text(taskName))
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityAction(named: Text(closeTitle)) {
             dockManager.closeApp(app)
@@ -1204,24 +1256,10 @@ struct AppIconView: View {
         .onChange(of: darkModeIcon) { _ in loadAppIcon() }
     }
 
-    private func requestCloseOthers() {
-        closeCandidateIDs = Set(dockManager.apps.filter { $0 !== app }.map(\.id))
-        showCloseOthers = !closeCandidateIDs.isEmpty
-    }
-
     private func loadAppIcon() {
         let request = UUID()
         iconRequest = request
         let darkModeIcon = self.darkModeIcon
-        let cacheKey = "\(app.appName)_\(app.appUUID)_\(darkModeIcon ? "dark" : "light")"
-        
-        if let cachedIcon = IconCacheManager.shared.getIcon(for: cacheKey) {
-            self.appIcon = cachedIcon
-            self.isLoading = false
-            return
-        }
-        
-        appIcon = nil
         isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
             var finalIcon: UIImage?
@@ -1235,11 +1273,8 @@ struct AppIconView: View {
             }
             
             DispatchQueue.main.async {
-                if let icon = finalIcon {
-                    IconCacheManager.shared.setIcon(icon, for: cacheKey)
-                }
                 guard self.iconRequest == request else { return }
-                self.appIcon = finalIcon
+                if let finalIcon { self.appIcon = finalIcon }
                 self.isLoading = false
             }
         }
@@ -1247,17 +1282,12 @@ struct AppIconView: View {
 }
 
 private struct ActiveAppDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
-
     var body: some View {
         Circle()
             .fill(Color(red: 0.16, green: 0.84, blue: 0.38))
             .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
             .frame(width: 7, height: 7)
-            .opacity(reduceMotion || !pulse ? 1 : 0.25)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
-            .onAppear { pulse = true }
+
     }
 }
 

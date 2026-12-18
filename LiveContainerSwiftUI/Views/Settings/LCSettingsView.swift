@@ -55,6 +55,8 @@ struct LCSettingsView: View {
     @AppStorage("LCDefaultOverwriteInstall", store: LCUtils.appGroupUserDefault) var defaultOverwriteInstall = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
+    private var floatingReturnAvailability = LCFloatingReturnAvailability()
+    @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
     @AppStorage(LCIconAppearanceMode.legacyStorageKey, store: LCUtils.appGroupUserDefault) var legacyDarkModeIcon = false
     @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) var homeBackgroundLightFile: String = ""
@@ -135,15 +137,13 @@ struct LCSettingsView: View {
                             Text("lc.settings.tabBarMinimize".loc)
                         }
                     }
-                    if #available(iOS 16.0, *) {
-                        NavigationLink(isActive: sharedModel.floatingMenuSettingsLink(in: .settings)) {
-                            LCFloatingMenuSettingsView()
-                        } label: {
-                            categoryRow(
-                                title: "多任务设置",
-                                summary: "LiveContainer Dock / 窗口与旋转"
-                            )
-                        }
+                    NavigationLink {
+                        LCFloatingReturnSettingsView()
+                    } label: {
+                        categoryRow(
+                            title: "lc.floatingReturn.title".loc,
+                            summary: floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
+                        )
                     }
 
                 } header: {
@@ -194,11 +194,15 @@ struct LCSettingsView: View {
                     Text("lc.settings.category.runtimeContainer".loc)
                 }
 
-                if #available(iOS 16.0, *) {
+                if #available(iOS 16.1, *) {
                     Section {
-                        NavigationLink("诊断") {
-                            LCOrbitDiagnosticsView()
+                        NavigationLink {
+                            LCMultitaskSettingView()
+                        } label: {
+                            Text("lc.appBanner.multitask".loc)
                         }
+                    } footer: {
+                        Text("lc.settings.multitaskDesc".loc)
                     }
                 }
 

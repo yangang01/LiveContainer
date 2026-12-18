@@ -251,13 +251,6 @@ struct LCAppSettingsView: View {
                     } label: {
                         Text("lc.appBanner.multitask".loc)
                     }
-                    if let bundlePath = appInfo.relativeBundlePath, !bundlePath.isEmpty {
-                        LCAppMultitaskOptions(bundlePath: bundlePath, shared: model.uiIsShared)
-                    }
-                } header: {
-                    Text("多任务")
-                } footer: {
-                    Text("顶部布局仅影响多任务窗口。若切换后未生效，请关闭该任务再重新打开。")
                 }
             }
             
@@ -782,38 +775,6 @@ struct LCAppSettingsView: View {
         formatter1.timeStyle = .medium
         return formatter1.string(from: date)
     
-    }
-}
-
-private struct LCAppMultitaskOptions: View {
-    let bundlePath: String
-    let shared: Bool
-    @State private var topInsetMode = 0
-    @State private var autoPiP = false
-    @State private var error: String?
-
-    var body: some View {
-        Picker("顶部布局", selection: Binding(get: { topInsetMode }, set: { mode in
-            error = LCOrbitSetAppTopInsetMode(bundlePath, mode)?.localizedDescription
-            topInsetMode = LCOrbitAppTopInsetMode(bundlePath)
-        })) {
-            Text("由 App 处理").tag(0)
-            Text("同步宿主安全区（实验性）").tag(1)
-            Text("预留顶部空间").tag(2)
-        }
-        Toggle("离开时自动进入画中画", isOn: Binding(get: { autoPiP }, set: { enabled in
-            error = LCOrbitSetAppAutoPiP(bundlePath, shared, enabled)?.localizedDescription
-            autoPiP = LCOrbitAppAutoPiPEnabled(bundlePath, shared)
-        }))
-        .task(id: "\(shared)/\(bundlePath)") {
-            topInsetMode = LCOrbitAppTopInsetMode(bundlePath)
-            autoPiP = LCOrbitAppAutoPiPEnabled(bundlePath, shared)
-        }
-        .alert("设置未保存", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("确定") { error = nil }
-        } message: {
-            Text(error ?? "")
-        }
     }
 }
 

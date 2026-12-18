@@ -49,28 +49,13 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     let dataUUID: String
     let initSize: CGSize
     let onAppInitialize: (Int32, Error?) -> Void
-    let onReturnHome: () -> Void
-    let onOpenFloatingSettings: (AppSceneViewController) -> Void
     
     class Coordinator: NSObject, AppSceneViewControllerDelegate {
         let onExit: () -> Void
         let onAppInitialize: (Int32, Error?) -> Void
-        var onReturnHome: () -> Void
-        var onOpenFloatingSettings: (AppSceneViewController) -> Void
-        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void,
-             onReturnHome: @escaping () -> Void, onOpenFloatingSettings: @escaping (AppSceneViewController) -> Void) {
+        init(onAppInitialize: @escaping (Int32, Error?) -> Void, onExit: @escaping () -> Void) {
             self.onAppInitialize = onAppInitialize
             self.onExit = onExit
-            self.onReturnHome = onReturnHome
-            self.onOpenFloatingSettings = onOpenFloatingSettings
-        }
-
-        func appSceneVCRequestsReturnHome(_ vc: AppSceneViewController!) {
-            onReturnHome()
-        }
-
-        func appSceneVCRequestsFloatingMenuSettings(_ vc: AppSceneViewController!) {
-            if let vc { onOpenFloatingSettings(vc) }
         }
         
         func appSceneVCAppDidExit(_: AppSceneViewController!) {
@@ -116,18 +101,15 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     
     func makeCoordinator() -> Coordinator {
         Coordinator(onAppInitialize: onAppInitialize, onExit: {
-            MultitaskDockManager.shared.removeRunningApp(dataUUID)
             show = false
-        }, onReturnHome: onReturnHome, onOpenFloatingSettings: onOpenFloatingSettings)
+        })
     }
     
     func makeUIViewController(context: Context) -> UIViewController {
         return AppSceneViewController(bundleId: bundleId, dataUUID: dataUUID, delegate: context.coordinator)
     }
     
-    func updateUIViewController(_ vc: UIViewController, context: Context) {
-        context.coordinator.onReturnHome = onReturnHome
-        context.coordinator.onOpenFloatingSettings = onOpenFloatingSettings
+    func updateUIViewController(_ vc: UIViewController, context _: Context) {
         if let vc = vc as? AppSceneViewController {
             if !show {
                 vc.terminate()
@@ -148,7 +130,6 @@ struct MultitaskAppWindow: View {
     @Environment(\.openWindow) var openWindow
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
-    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     init(id: String) {
         guard let appInfo = MultitaskWindowManager.appDict[id] else {
             return
@@ -175,38 +156,11 @@ struct MultitaskAppWindow: View {
                     DispatchQueue.main.async {
                         if error == nil {
                             self.pid = Int(pid)
-                            MultitaskDockManager.shared.addRunningApp(appInfo.displayName, appUUID: appInfo.dataUUID, view: nil)
                         } else {
                             self.errorMessage = error?.localizedDescription
                         }
                         DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
                         DataManager.shared.model.pidCallback = nil
-                    }
-                }, onReturnHome: {
-                    if let session = DataManager.shared.model.mainWindowSession {
-                        UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { error in
-                            NSLog("[LC] Could not activate the main window: %@", error.localizedDescription)
-                        }
-                    } else {
-                        openWindow(id: "Main")
-                    }
-                }, onOpenFloatingSettings: { guest in
-                    let model = DataManager.shared.model
-                    guard model.floatingMenuSettingsTab == nil,
-                          model.floatingSettingsNativeGuest == nil,
-                          !LCOrbitFloatingMenuSettingsActive() else { return }
-                    model.floatingSettingsNativeGuest = guest
-                    if let session = model.mainWindowSession, UIApplication.shared.openSessions.contains(session) {
-                        let tab = model.selectedTab
-                        model.openFloatingMenuSettings(in: tab)
-                        UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { error in
-                            guard model.floatingSettingsNativeGuest === guest else { return }
-                            model.floatingSettingsNativeGuest = nil
-                            model.floatingMenuSettingsLink(in: tab).wrappedValue = false
-                            NSLog("[LC] Could not open floating menu settings: %@", error.localizedDescription)
-                        }
-                    } else {
-                        openWindow(id: "Main")
                     }
                 })
                 .background(.black)
@@ -214,13 +168,6 @@ struct MultitaskAppWindow: View {
             }
             .ignoresSafeArea(.all, edges: .all)
             .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
-            .onReceive(pub) { out in
-                if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
-                    MultitaskDockManager.shared.removeRunningApp(appInfo.dataUUID)
-                    show = false
-                }
-            }
-            
         } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
             Color.clear
                 .ignoresSafeArea(.all, edges: .all)
