@@ -19765,6 +19765,28 @@
       }
     }
   },
+  "lc.multitask.closing": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Closing"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "正在关闭"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "正在關閉"
+        }
+      }
+    }
+  },
     "lc.multitask.returnToContainer" : {
       "localizations" : {
         "en" : {

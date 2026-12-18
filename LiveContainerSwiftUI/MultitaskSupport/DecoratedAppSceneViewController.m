@@ -60,6 +60,15 @@
     [self terminateGuest];
 }
 
+- (void)reconcilePendingClose {
+    if (!_isAppTerminationRequested || _didExit) return;
+    if (_didFinishLaunching && _appSceneVC && !_appSceneVC.isAppRunning) {
+        [_appSceneVC appTerminationCleanUp];
+    } else {
+        _isAppTerminationRequested = NO;
+    }
+}
+
 - (void)terminateGuest {
     if ([_appSceneVC isAppRunning]) {
         [_appSceneVC terminate];

@@ -133,6 +133,8 @@ class AppInfoProvider {
     
     private var dragStart: (frame: CGRect, onRight: Bool)?
     @Published private(set) var activeAppUUID: String?
+    @Published private(set) var pendingClose = Set<UUID>()
+    @Published private(set) var slowClose = Set<UUID>()
     @Published var apps: [DockAppModel] = []
     @Published var isVisible: Bool = false
     @Published @objc var isCollapsed: Bool = false
@@ -554,6 +556,10 @@ class AppInfoProvider {
     
     @objc public func removeRunningApp(_ appUUID: String) {
         DispatchQueue.main.async {
+            for task in self.apps where task.appUUID == appUUID {
+                self.pendingClose.remove(task.id)
+                self.slowClose.remove(task.id)
+            }
             self.apps.removeAll { $0.appUUID == appUUID }
             self.syncActiveApp()
 
@@ -698,8 +704,20 @@ class AppInfoProvider {
     }
 
     func closeApp(_ app: DockAppModel) {
-        guard apps.contains(where: { $0 === app }) else { return }
-        (app.view?._viewDelegate() as? DecoratedAppSceneViewController)?.closeWindow()
+        guard apps.contains(where: { $0 === app }),
+              let controller = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+              pendingClose.insert(app.id).inserted else { return }
+        let id = app.id
+        controller.closeWindow()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if self.pendingClose.contains(id) { self.slowClose.insert(id) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak controller] in
+            guard self.pendingClose.contains(id) else { return }
+            controller?.reconcilePendingClose()
+            self.slowClose.remove(id)
+            self.pendingClose.remove(id)
+        }
     }
 
     @objc private func endSession() {
@@ -1049,7 +1067,7 @@ private struct DockReturnButton: View {
         .contentShape(.contextMenuPreview, ReturnToContainerButtonView.shape)
         .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
         .contextMenu {
-            let tasks = dockManager.apps
+            let tasks = dockManager.apps.filter { !dockManager.pendingClose.contains($0.id) }
             if !tasks.isEmpty {
                 Section(String.localizedStringWithFormat("lc.multitask.taskCount".loc, tasks.count)) {
                     Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
@@ -1247,6 +1265,14 @@ struct AppIconView: View {
                         .accessibilityHidden(true)
                 }
             }
+            .overlay {
+                if dockManager.slowClose.contains(app.id) {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                        ProgressView().tint(.white)
+                    }
+                }
+            }
             .clipShape(iconShape)
             .contentShape(Rectangle())
         }
@@ -1255,7 +1281,7 @@ struct AppIconView: View {
         .frame(width: iconSize, height: iconSize, alignment: .center)
         .contentShape(.contextMenuPreview, iconShape)
         .contextMenu {
-            let others = dockManager.apps.filter { $0 !== app && $0.view != nil }
+            let others = dockManager.apps.filter { $0 !== app && $0.view != nil && !dockManager.pendingClose.contains($0.id) }
             Section {
                 Button("lc.multitask.closeThisApp".loc, role: .destructive) {
                     dockManager.closeApp(app)
@@ -1269,6 +1295,8 @@ struct AppIconView: View {
                 Text(verbatim: taskName)
             }
         }
+        .disabled(dockManager.pendingClose.contains(app.id))
+        .accessibilityValue(Text(dockManager.slowClose.contains(app.id) ? "lc.multitask.closing".loc : ""))
         .accessibilityLabel(Text(taskName))
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityAction(named: Text(closeTitle)) {

@@ -6,6 +6,7 @@ API_AVAILABLE(ios(16.0))
 @property(nonatomic) AppSceneViewController* appSceneVC;
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
 - (void)closeWindow;
+- (void)reconcilePendingClose;
 - (void)minimizeWindowPiP;
 - (void)unminimizeWindowPiP;
 - (void)refreshGuestSafeArea;
