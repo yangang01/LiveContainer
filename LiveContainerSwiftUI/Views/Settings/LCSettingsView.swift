@@ -142,9 +142,7 @@ struct LCSettingsView: View {
                     } label: {
                         categoryRow(
                             title: "lc.floatingReturn.title".loc,
-                            summary: floatingReturnEnabled && !floatingReturnAvailability.isSuppressed
-                                ? "lc.floatingReturn.on".loc
-                                : "lc.floatingReturn.off".loc
+                            summary: floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
                         )
                     }
 

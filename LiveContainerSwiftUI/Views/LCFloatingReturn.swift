@@ -129,6 +129,11 @@ struct LCFloatingReturnButtonView: View {
 struct LCFloatingReturnAvailability: DynamicProperty {
     @ObservedObject private var multitaskManager = MultitaskManager.shared
 
+    func statusTitle(enabled: Bool) -> String {
+        guard enabled else { return "lc.floatingReturn.off".loc }
+        return isSuppressed ? "lc.floatingReturn.paused".loc : "lc.floatingReturn.on".loc
+    }
+
     var isSuppressed: Bool {
         MultitaskManager.isMultitasking()
     }
@@ -241,16 +246,15 @@ struct LCFloatingReturnSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: availability.isSuppressed ? .constant(false) : $enabled) {
+                Toggle(isOn: $enabled) {
                     Text("lc.floatingReturn.enabled".loc)
                 }
-                .disabled(availability.isSuppressed)
-                Toggle(isOn: availability.isSuppressed ? .constant(false) : $showInHost) {
+                Toggle(isOn: $showInHost) {
                     Text("lc.floatingReturn.showInHost".loc)
                 }
-                .disabled(!enabled || availability.isSuppressed)
+                .disabled(!enabled)
             } footer: {
-                Text(availability.isSuppressed
+                Text(enabled && availability.isSuppressed
                      ? "lc.floatingReturn.suppressedByMultitask".loc
                      : "lc.floatingReturn.desc".loc)
             }

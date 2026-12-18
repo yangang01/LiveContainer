@@ -34051,24 +34051,46 @@
           }
         }
       },
-    "lc.floatingReturn.suppressedByMultitask" : {
+    "lc.floatingReturn.paused" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Floating Return is automatically hidden while multitasking is enabled or an app is running in multitask mode."
+            "value" : "Paused during multitasking"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启自动多任务或有多任务应用运行时，悬浮返回会自动隐藏。"
+            "value" : "多任务期间暂停"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟自動多工或有多工 App 執行時，浮動返回按鈕會自動隱藏。"
+            "value" : "多工期間暫停"
+          }
+        }
+      }
+    },
+    "lc.floatingReturn.suppressedByMultitask" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Floating Return will appear again according to your settings when the last task exits."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有任务退出后，悬浮返回按钮会按你的设置自动恢复。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有任務結束後，浮動返回按鈕會依照你的設定自動恢復。"
           }
         }
       }
