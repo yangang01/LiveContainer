@@ -852,6 +852,10 @@ class AppInfoProvider {
             let swipe = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
             overlay.target.addGestureRecognizer(swipe)
             overlay.edgeSwipe = swipe
+            let tap = UITapGestureRecognizer(target: self, action: #selector(revealDockWithEdgeTap(_:)))
+            tap.require(toFail: swipe)
+            tap.require(toFail: press)
+            overlay.tapTarget.addGestureRecognizer(tap)
             overlay.target.accessibilityCustomActions = [
                 UIAccessibilityCustomAction(name: "lc.multitask.expandDock".loc) { [weak self] _ in
                     guard let self else { return false }
@@ -868,10 +872,19 @@ class AppInfoProvider {
         overlay.isHidden = false
     }
 
+    @objc private func revealDockWithEdgeTap(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .recognized else { return }
+        revealDockFromGuestEdge(event: "Guest edge tap reveal")
+    }
+
     @objc private func revealDockWithOneFinger(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, isDockHidden, isVisible, !windowHostingView.isHidden,
-              activeAppUUID != nil else { return }
-        logState("Guest edge hold reveal")
+        guard gesture.state == .began else { return }
+        revealDockFromGuestEdge(event: "Guest edge hold reveal")
+    }
+
+    private func revealDockFromGuestEdge(event: String) {
+        guard isDockHidden, isVisible, !windowHostingView.isHidden, activeAppUUID != nil else { return }
+        logState(event)
         showDockFromHidden()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
@@ -923,6 +936,7 @@ class AppInfoProvider {
 @available(iOS 16.0, *)
 private final class GuestDockRevealWindow: UIWindow {
     let target = UIView()
+    let tapTarget = UIView()
     var edgeSwipe: UIScreenEdgePanGestureRecognizer?
     private let indicator = UIView()
 
@@ -934,6 +948,7 @@ private final class GuestDockRevealWindow: UIWindow {
         rootViewController = controller
         controller.view.backgroundColor = .clear
         controller.view.addSubview(target)
+        target.addSubview(tapTarget)
         target.addSubview(indicator)
         target.isAccessibilityElement = true
         target.accessibilityLabel = "lc.multitask.expandDock".loc
@@ -952,12 +967,14 @@ private final class GuestDockRevealWindow: UIWindow {
         let y = max(0, min(centerY - height / 2, bounds.height - height))
         target.frame = CGRect(x: onRight ? bounds.width - width : 0, y: y, width: width, height: height)
         indicator.frame = CGRect(x: onRight ? width - 7 : 3, y: indicatorY - y, width: 4, height: 26)
+        tapTarget.frame = CGRect(x: onRight ? width - 16 : 0,
+                                 y: indicator.frame.midY - 18, width: 16, height: 36)
         edgeSwipe?.edges = onRight ? .right : .left
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        return hit === target ? hit : nil
+        return hit === target || hit === tapTarget ? hit : nil
     }
 }
 
