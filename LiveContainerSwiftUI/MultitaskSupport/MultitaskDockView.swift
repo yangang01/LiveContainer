@@ -128,7 +128,7 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
-@objc public class MultitaskDockManager: NSObject, ObservableObject, UIGestureRecognizerDelegate {
+@objc public class MultitaskDockManager: NSObject, ObservableObject {
     @objc public static let shared = MultitaskDockManager()
     
     @Published private(set) var activeAppUUID: String?
@@ -425,6 +425,7 @@ class AppInfoProvider {
         let newFrame = CGRect(x: targetX, y: targetY, width: currentDockWidth, height: dockHeight)
 
         applyNewFrame(newFrame, for: hostingController, animated: animated)
+        updateGuestDockReveal(dockFrame: newFrame)
     }
 
     // MARK: - Frame Calculation Helpers
@@ -614,6 +615,7 @@ class AppInfoProvider {
             } completion: { finished in
                 guard finished else { return }
                 self.isVisible = false
+                self.updateGuestDockReveal()
                 hostingController.view.transform = .identity
                 self.showDock()
             }
@@ -666,6 +668,7 @@ class AppInfoProvider {
     @objc private func endSession() {
         returnToContainer()
         isVisible = false
+        updateGuestDockReveal()
         hostingController?.view.isHidden = true
         setupEdgeGestureRecognizers()
         for app in apps {
@@ -829,37 +832,52 @@ class AppInfoProvider {
         }
     }
     
-    private lazy var guestDockReveal: UILongPressGestureRecognizer = {
-        let gesture = UILongPressGestureRecognizer(target: self, action: #selector(revealDockWithTwoFingers(_:)))
-        gesture.numberOfTouchesRequired = 2
-        gesture.minimumPressDuration = 0.55
-        gesture.cancelsTouchesInView = false
-        gesture.delegate = self
-        return gesture
-    }()
+    private var guestDockReveal: GuestDockRevealWindow?
 
-    private func updateGuestDockReveal() {
-        let host = isVisible && isDockHidden && activeAppUUID != nil ? windowHostingView.window : nil
-        guard guestDockReveal.view !== host else { return }
-        guestDockReveal.view?.removeGestureRecognizer(guestDockReveal)
-        host?.addGestureRecognizer(guestDockReveal)
+    private func updateGuestDockReveal(dockFrame: CGRect? = nil) {
+        guard isVisible, isDockHidden, activeAppUUID != nil, !windowHostingView.isHidden,
+              let host = windowHostingView.window, let scene = host.windowScene,
+              let frame = dockFrame ?? hostingController?.viewIfLoaded?.frame else {
+            guestDockReveal?.isHidden = true
+            return
+        }
+        let onRight = frame.midX >= host.bounds.midX
+        if guestDockReveal?.windowScene !== scene {
+            guestDockReveal?.isHidden = true
+            let overlay = GuestDockRevealWindow(windowScene: scene)
+            overlay.windowLevel = UIWindow.Level(rawValue: host.windowLevel.rawValue + 1)
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(revealDockWithOneFinger(_:)))
+            press.minimumPressDuration = 0.55
+            overlay.target.addGestureRecognizer(press)
+            let swipe = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+            overlay.target.addGestureRecognizer(swipe)
+            overlay.edgeSwipe = swipe
+            overlay.target.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(name: "lc.multitask.expandDock".loc) { [weak self] _ in
+                    guard let self else { return false }
+                    self.showDockFromHidden()
+                    return true
+                }
+            ]
+            guestDockReveal = overlay
+        }
+        guard let overlay = guestDockReveal else { return }
+        overlay.frame = scene.coordinateSpace.bounds
+        let centerY = host.convert(CGPoint(x: host.bounds.midX, y: frame.midY), to: overlay).y
+        overlay.placeTarget(centerY: centerY, onRight: onRight)
+        overlay.isHidden = false
     }
 
-    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        gestureRecognizer === guestDockReveal
-    }
-
-    @objc private func revealDockWithTwoFingers(_ gesture: UILongPressGestureRecognizer) {
+    @objc private func revealDockWithOneFinger(_ gesture: UILongPressGestureRecognizer) {
         guard gesture.state == .began, isDockHidden, isVisible, !windowHostingView.isHidden,
               activeAppUUID != nil else { return }
-        logState("Guest two-finger reveal")
+        logState("Guest edge hold reveal")
         showDockFromHidden()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     // Add edge gesture recognition areas when dock is hidden
     private func setupEdgeGestureRecognizers() {
-        updateGuestDockReveal()
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let keyWindow = windowScene.windows.first else { return }
 
@@ -899,6 +917,45 @@ class AppInfoProvider {
     private func isDockEnabled() -> Bool {
         let multitaskMode = MultitaskMode(rawValue: LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode")) ?? .virtualWindow
         return !UIApplication.shared.supportsMultipleScenes || multitaskMode == .virtualWindow
+    }
+}
+
+@available(iOS 16.0, *)
+private final class GuestDockRevealWindow: UIWindow {
+    let target = UIView()
+    var edgeSwipe: UIScreenEdgePanGestureRecognizer?
+    private let indicator = UIView()
+
+    override var canBecomeKey: Bool { false }
+
+    override init(windowScene: UIWindowScene) {
+        super.init(windowScene: windowScene)
+        let controller = UIViewController()
+        rootViewController = controller
+        controller.view.backgroundColor = .clear
+        controller.view.addSubview(target)
+        target.addSubview(indicator)
+        target.isAccessibilityElement = true
+        target.accessibilityLabel = "lc.multitask.expandDock".loc
+        indicator.isUserInteractionEnabled = false
+        indicator.backgroundColor = UIColor.systemGray.withAlphaComponent(0.55)
+        indicator.layer.cornerRadius = 2
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func placeTarget(centerY: CGFloat, onRight: Bool) {
+        let height: CGFloat = 44
+        let width: CGFloat = 22
+        let y = max(0, min(centerY - height / 2, bounds.height - height))
+        target.frame = CGRect(x: onRight ? bounds.width - width : 0, y: y, width: width, height: height)
+        indicator.frame = CGRect(x: onRight ? width - 7 : 3, y: 9, width: 4, height: 26)
+        edgeSwipe?.edges = onRight ? .right : .left
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === target ? hit : nil
     }
 }
 
