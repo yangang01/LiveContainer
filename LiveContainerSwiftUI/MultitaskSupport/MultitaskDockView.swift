@@ -715,7 +715,7 @@ class AppInfoProvider {
 
         if isSwipingAway {
             guard !self.isDockHidden else { return false }
-            self.hideDockToSide()
+            hideDockToSide(revealCenterY: originalFrame.midY + translation.height)
             let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
             impactFeedback.impactOccurred()
             return true
@@ -805,6 +805,7 @@ class AppInfoProvider {
     // Toggle dock hide/show state
     private func setDockHidden(_ hidden: Bool) {
         isDockHidden = hidden
+        if !hidden { guestDockRevealCenterY = nil }
     }
 
     // Toggle dock hide/show state
@@ -818,14 +819,19 @@ class AppInfoProvider {
     
     @objc public func showDockFromHidden() {
         DispatchQueue.main.async {
-            self.isDockHidden = false
+            self.setDockHidden(false)
             self.updateDockFrame()
             self.setupEdgeGestureRecognizers()
         }
     }
     
     @objc public func hideDockToSide() {
+        hideDockToSide(revealCenterY: nil)
+    }
+
+    private func hideDockToSide(revealCenterY: CGFloat?) {
         DispatchQueue.main.async {
+            self.guestDockRevealCenterY = revealCenterY
             self.setDockHidden(true)
             self.updateDockFrame()
             self.setupEdgeGestureRecognizers()
@@ -833,6 +839,7 @@ class AppInfoProvider {
     }
     
     private var guestDockReveal: GuestDockRevealWindow?
+    private var guestDockRevealCenterY: CGFloat?
 
     private func updateGuestDockReveal(dockFrame: CGRect? = nil) {
         guard isVisible, isDockHidden, activeAppUUID != nil, !windowHostingView.isHidden,
@@ -867,7 +874,7 @@ class AppInfoProvider {
         }
         guard let overlay = guestDockReveal else { return }
         overlay.frame = scene.coordinateSpace.bounds
-        let centerY = host.convert(CGPoint(x: host.bounds.midX, y: frame.midY), to: overlay).y
+        let centerY = host.convert(CGPoint(x: host.bounds.midX, y: guestDockRevealCenterY ?? frame.midY), to: overlay).y
         overlay.placeTarget(centerY: centerY, onRight: onRight)
         overlay.isHidden = false
     }
