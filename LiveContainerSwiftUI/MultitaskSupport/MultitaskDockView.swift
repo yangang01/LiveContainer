@@ -945,11 +945,13 @@ private final class GuestDockRevealWindow: UIWindow {
     required init?(coder: NSCoder) { nil }
 
     func placeTarget(centerY: CGFloat, onRight: Bool) {
-        let height: CGFloat = 44
-        let width: CGFloat = 22
+        let height: CGFloat = 52
+        let width: CGFloat = 32
+        let previousTargetHeight: CGFloat = 44
+        let indicatorY = max(0, min(centerY - previousTargetHeight / 2, bounds.height - previousTargetHeight)) + 9
         let y = max(0, min(centerY - height / 2, bounds.height - height))
         target.frame = CGRect(x: onRight ? bounds.width - width : 0, y: y, width: width, height: height)
-        indicator.frame = CGRect(x: onRight ? width - 7 : 3, y: 9, width: 4, height: 26)
+        indicator.frame = CGRect(x: onRight ? width - 7 : 3, y: indicatorY - y, width: 4, height: 26)
         edgeSwipe?.edges = onRight ? .right : .left
     }
 
