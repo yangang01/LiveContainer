@@ -14,6 +14,9 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
+    @AppStorage("LCAutoHideDockAfterSwitch", store: LCUtils.appGroupUserDefault) var autoHideDockAfterSwitch: Bool = false
+    @AppStorage("LCAutoHideDockMode", store: LCUtils.appGroupUserDefault) var autoHideDockMode: String = "tuck"
+    @AppStorage("LCAutoHideDockDelay", store: LCUtils.appGroupUserDefault) var autoHideDockDelay: Double = 0
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
     var body: some View {
@@ -68,6 +71,39 @@ struct LCMultitaskSettingView: View {
                     .tint(.accentColor)
                 }
                 .padding(.vertical, 4)
+
+                Toggle(isOn: $hideCollapsedDock) {
+                    Text("lc.settings.hideCollapsedDock".loc)
+                }
+
+                Toggle(isOn: $autoHideDockAfterSwitch) {
+                    Text("lc.settings.autoHideDockAfterSwitch".loc)
+                }
+
+                if autoHideDockAfterSwitch {
+                    Picker(selection: $autoHideDockMode) {
+                        Text("lc.settings.autoHideDockMode.tuck".loc).tag("tuck")
+                        Text("lc.settings.autoHideDockMode.collapse".loc).tag("collapse")
+                    } label: {
+                        Text("lc.settings.autoHideDockMode".loc)
+                    }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("lc.settings.autoHideDockDelay".loc)
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text(autoHideDockDelay < 0.5 ? "lc.settings.autoHideDockDelay.immediate".loc : String(format: "%.0fs", autoHideDockDelay))
+                                .foregroundColor(.secondary)
+                                .font(.caption)
+                        }
+                        Slider(value: $autoHideDockDelay, in: 0...30, step: 1) {
+                            Text("lc.settings.autoHideDockDelay".loc)
+                        }
+                        .tint(.accentColor)
+                    }
+                    .padding(.vertical, 4)
+                }
             }
         }
         .navigationTitle("lc.appBanner.multitask".loc)
