@@ -128,7 +128,7 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
-@objc public class MultitaskDockManager: NSObject, ObservableObject, UIGestureRecognizerDelegate {
+@objc public class MultitaskDockManager: NSObject, ObservableObject {
     @objc public static let shared = MultitaskDockManager()
     
     @Published private(set) var activeAppUUID: String?
@@ -165,7 +165,6 @@ class AppInfoProvider {
     @Published var settingsChanged: Bool = false
 
     @objc public var windowHostingView = VirtualWindowsHostView()
-    private var dockEdgeGestures: [UIScreenEdgePanGestureRecognizer] = []
     internal var hostingController: UIHostingController<AnyView>?
 
     public struct Constants {
@@ -831,15 +830,21 @@ class AppInfoProvider {
     
     // Add edge gesture recognition areas when dock is hidden
     private func setupEdgeGestureRecognizers() {
-        dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
-        dockEdgeGestures.removeAll()
-        if isVisible, isDockHidden, isDockEnabled(), let keyWindow {
-            for edge: UIRectEdge in [.left, .right] {
-                let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
-                gesture.edges = edge
-                keyWindow.addGestureRecognizer(gesture)
-                dockEdgeGestures.append(gesture)
-            }
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let keyWindow = windowScene.windows.first else { return }
+
+        keyWindow.gestureRecognizers?.removeAll { gesture in
+            return gesture is UITapGestureRecognizer || gesture is UIScreenEdgePanGestureRecognizer
+        }
+
+        if isDockHidden {
+            let leftEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+            leftEdgeGesture.edges = .left
+            keyWindow.addGestureRecognizer(leftEdgeGesture)
+
+            let rightEdgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+            rightEdgeGesture.edges = .right
+            keyWindow.addGestureRecognizer(rightEdgeGesture)
         }
     }
 
@@ -847,7 +852,7 @@ class AppInfoProvider {
         guard isDockHidden, gesture.state == .began || gesture.state == .changed else {
             return
         }
-        
+
         let translation = gesture.translation(in: gesture.view)
         let swipeDistance = abs(translation.x)
 
