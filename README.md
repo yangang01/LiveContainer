@@ -21,6 +21,8 @@
 - **独立版** `LiveContainer.ipa`
 - **整合版** `LiveContainer+SideStore.ipa`（内置 SideStore）
 
+LinkPass888 原版另提供 AltStore / SideStore 软件源：[独立版](https://linkpass888.github.io/Sideload/source.json) · [整合版](https://linkpass888.github.io/Sideload/source-ss.json)。安装本仓库的 Dock 版本请使用上方预发布页。
+
 ## 全屏多任务 Dock
 
 - **展开与移动**：向屏幕外侧滑动可将按钮半收在原来一侧。轻点半露按钮或向内拖即可展开，上下拖动可调整高度。Dock 会记住停靠侧和位置。
