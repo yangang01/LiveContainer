@@ -131,7 +131,6 @@ class AppInfoProvider {
 @objc public class MultitaskDockManager: NSObject, ObservableObject, UIGestureRecognizerDelegate {
     @objc public static let shared = MultitaskDockManager()
     
-    private var dragStart: (frame: CGRect, onRight: Bool)?
     @Published private(set) var activeAppUUID: String?
     @Published private(set) var pendingClose = Set<UUID>()
     @Published private(set) var slowClose = Set<UUID>()
@@ -139,9 +138,7 @@ class AppInfoProvider {
     @Published var isVisible: Bool = false
     @Published @objc var isCollapsed: Bool = false
     @Published var isDockHidden: Bool = false
-    @Published private(set) var isDockOnRight = true
 
-    private var verticalFraction: CGFloat = 0.5
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "LiveContainer", category: "MultitaskDock")
 
     private func logState(_ event: String) {
@@ -161,7 +158,7 @@ class AppInfoProvider {
     }
 
     func revealDockFromMenu() {
-        guard canRevealDock, dragStart == nil else { return }
+        guard canRevealDock else { return }
         showDock(animated: false, revealSource: "menu")
     }
 
@@ -226,10 +223,32 @@ class AppInfoProvider {
         return storedValue > 0 ? CGFloat(storedValue) : Constants.defaultDockWidth
     }
     
-    public var dockWidth: CGFloat { originalDockWidth }
+    public var dockWidth: CGFloat {
+        guard !apps.isEmpty else { return originalDockWidth }
 
-    var contentPadding: CGFloat {
-        max(4, 4 + (dockWidth - Constants.defaultDockWidth) * 0.2)
+        let totalVerticalMargin = Constants.adaptiveWidthVerticalMargin * 2
+        let availableHeight = self.safeAreaHeight - totalVerticalMargin
+
+        let maxSafeHeight = availableHeight * Constants.maxHeightRatioOfAvailableArea
+
+        let userWidth = originalDockWidth
+        let iconSize = calculateIconSize(for: userWidth)
+        let requiredHeight = expandedDockHeight(for: userWidth, iconSize: iconSize)
+
+        if requiredHeight > maxSafeHeight && !apps.isEmpty {
+            let buttonSize = calculateButtonSize(for: userWidth)
+            let baseHeight = expandedDockBaseHeight(for: userWidth, buttonSize: buttonSize)
+            let availableForIcons = maxSafeHeight - baseHeight
+            let maxAllowedIconSize = availableForIcons / CGFloat(apps.count)
+
+            let targetIconSize = max(Constants.minAdaptiveIconSize, maxAllowedIconSize)
+
+            let targetWidth = targetIconSize / Constants.iconToWidthRatio
+
+            return max(Constants.minAdaptiveDockWidth, targetWidth)
+        }
+
+        return userWidth
     }
 
     // Calculate icon size based on dock width
@@ -243,9 +262,17 @@ class AppInfoProvider {
         return max(Constants.minCollapsedButtonSize, min(Constants.maxCollapsedButtonSize, targetSize))
     }
 
+    private func expandedDockBaseHeight(for width: CGFloat, buttonSize: CGFloat) -> CGFloat {
+        let spacingCount = max(self.apps.count + 1, 0)
+        let totalSpacingHeight = CGFloat(spacingCount) * Constants.dockContentSpacing
+        return Constants.dockVerticalPadding + buttonSize * 2 + totalSpacingHeight
+    }
+
     private func expandedDockHeight(for width: CGFloat, iconSize: CGFloat) -> CGFloat {
-        let spacing = CGFloat(apps.count + 1) * Constants.dockContentSpacing
-        return contentPadding * 2 + CGFloat(apps.count + 2) * iconSize + spacing
+        let buttonSize = calculateButtonSize(for: width)
+        let baseHeight = expandedDockBaseHeight(for: width, buttonSize: buttonSize)
+        let iconHeight = CGFloat(self.apps.count) * iconSize
+        return baseHeight + iconHeight
     }
 
     private func collapsedDockHeight(for width: CGFloat) -> CGFloat {
@@ -284,12 +311,6 @@ class AppInfoProvider {
     
     override init() {
         super.init()
-        if let saved = LCUtils.appGroupUserDefault.dictionary(forKey: "LCDockPlacement"),
-           let right = saved["right"] as? Bool, let fraction = saved["vertical"] as? Double,
-           (0...1).contains(fraction) {
-            isDockOnRight = right
-            verticalFraction = CGFloat(fraction)
-        }
         setupDockView()
         NotificationCenter.default.addObserver(
             self,
@@ -349,10 +370,6 @@ class AppInfoProvider {
     @objc private func restoreDockAfterActivation(_ notification: Notification) {
         if let scene = notification.object as? UIWindowScene, scene !== keyWindow?.windowScene { return }
         if let window = notification.object as? UIWindow, window !== keyWindow { return }
-        if notification.name != UIWindow.didBecomeVisibleNotification, let start = dragStart {
-            hostingController?.view.frame = start.frame
-            dragStart = nil
-        }
         if !apps.isEmpty { logState("Restoring Dock after activation") }
         showDock(animated: false)
     }
@@ -387,28 +404,27 @@ class AppInfoProvider {
     }
 
     private func updateDockFrame(animated: Bool = true) {
-        guard dragStart == nil, let hostingController,
-              let keyWindow = hostingController.view.window ?? keyWindow else { return }
+        guard let hostingController = hostingController, let keyWindow else { return }
 
-        applyDockPosition(onRight: isDockOnRight, in: keyWindow, animated: animated)
-    }
+        let screenBounds = keyWindow.bounds
+        let currentDockWidth = self.dockWidth
 
-    private func applyDockPosition(onRight: Bool, in window: UIWindow, animated: Bool) {
-        guard let hostingController else { return }
-        if isDockOnRight != onRight { isDockOnRight = onRight }
+        let dockHeight = calculateTargetDockHeight(forWidth: currentDockWidth)
 
-        let width = dockWidth
-        let height = calculateTargetDockHeight(forWidth: width)
-        let x = calculateTargetX(isDockHidden: isDockHidden, isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
-        let limits = verticalLimits(in: window)
-        let center = limits.lowerBound + verticalFraction * (limits.upperBound - limits.lowerBound)
-        let y = max(limits.lowerBound, min(center - height / 2, limits.upperBound - height))
-        let frame = CGRect(x: x, y: y, width: width, height: height)
-        applyNewFrame(frame, for: hostingController, animated: animated)
-    }
+        let currentFrame = hostingController.view.frame
+        let isOnRightSide = (currentFrame.midX > screenBounds.width / 2) || (currentFrame.isEmpty)
+        let targetX = calculateTargetX(isDockHidden: self.isDockHidden,
+                                    isOnRightSide: isOnRightSide,
+                                    dockWidth: currentDockWidth,
+                                    screenWidth: screenBounds.width)
 
-    func tapFeedback() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let targetY = calculateTargetY(for: currentFrame,
+                                    dockHeight: dockHeight,
+                                    screenHeight: screenBounds.height)
+
+        let newFrame = CGRect(x: targetX, y: targetY, width: currentDockWidth, height: dockHeight)
+
+        applyNewFrame(newFrame, for: hostingController, animated: animated)
     }
 
     // MARK: - Frame Calculation Helpers
@@ -419,7 +435,7 @@ class AppInfoProvider {
             return max(Constants.minCollapsedHeight, collapsedHeight)
         } else {
             let currentIconSize = calculateIconSize(for: width)
-            return min(max(1, safeAreaHeight - 2 * Constants.dockVerticalMargin), expandedDockHeight(for: width, iconSize: currentIconSize))
+            return expandedDockHeight(for: width, iconSize: currentIconSize)
         }
     }
 
@@ -450,13 +466,17 @@ class AppInfoProvider {
 
     }
 
-    private func savePlacement(onRight: Bool) {
-        LCUtils.appGroupUserDefault.set(["right": onRight, "vertical": Double(verticalFraction)] as [String: Any], forKey: "LCDockPlacement")
-    }
+    private func calculateTargetY(for currentFrame: CGRect, dockHeight: CGFloat, screenHeight: CGFloat) -> CGFloat {
+        let safeAreaMinY = self.safeAreaInsets.top + Constants.dockVerticalMargin
+        let safeAreaMaxY = screenHeight - self.safeAreaInsets.bottom - dockHeight - Constants.dockVerticalMargin
 
-    private func verticalLimits(in window: UIWindow) -> ClosedRange<CGFloat> {
-        let top = window.safeAreaInsets.top + Constants.dockVerticalMargin
-        return top...max(top, window.bounds.height - window.safeAreaInsets.bottom - Constants.dockVerticalMargin)
+        if currentFrame.height > 0 {
+            let desiredY = currentFrame.midY - dockHeight / 2
+            return max(safeAreaMinY, min(safeAreaMaxY, desiredY))
+        } else {
+            let safeAreaCenterY = safeAreaMinY + (safeAreaMaxY - safeAreaMinY) / 2
+            return max(safeAreaMinY, min(safeAreaMaxY, safeAreaCenterY - dockHeight / 2))
+        }
     }
 
     private func applyNewFrame(_ newFrame: CGRect, for hostingController: UIHostingController<AnyView>, animated: Bool) {
@@ -510,7 +530,7 @@ class AppInfoProvider {
                 if revealSource != "menu", !self.isDockHidden { return }
             }
             guard self.isDockEnabled(), !self.apps.isEmpty,
-                  revealing || self.dragStart == nil, let hostingController = self.hostingController,
+                  let hostingController = self.hostingController,
                   let keyWindow = self.keyWindow, !keyWindow.isHidden,
                   let scene = keyWindow.windowScene,
                   scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive else {
@@ -519,7 +539,6 @@ class AppInfoProvider {
             }
 
             if revealing {
-                self.dragStart = nil
                 self.setDockHidden(false)
                 if revealSource != "edge swipe" { self.isCollapsed = false }
             }
@@ -552,7 +571,7 @@ class AppInfoProvider {
                 if revealing {
                     if dockView.window === keyWindow && dockView.frame.intersects(keyWindow.bounds) {
                         self.logState("Dock expanded")
-                        self.tapFeedback()
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     } else {
                         self.logState("Dock outside host")
                     }
@@ -582,7 +601,6 @@ class AppInfoProvider {
 
         DispatchQueue.main.async {
             guard self.isVisible, self.apps.isEmpty else { return }
-            self.dragStart = nil
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
                 delay: 0,
@@ -647,7 +665,6 @@ class AppInfoProvider {
 
     @objc private func endSession() {
         returnToContainer()
-        dragStart = nil
         isVisible = false
         hostingController?.view.isHidden = true
         setupEdgeGestureRecognizers()
@@ -686,13 +703,6 @@ class AppInfoProvider {
         let newFrame = hostingController.view.frame.offsetBy(dx: finalOffset.width, dy: finalOffset.height)
 
         hostingController.view.frame = newFrame
-        if let window = hostingController.view.window {
-            isDockOnRight = newFrame.midX > window.bounds.midX
-            let limits = verticalLimits(in: window)
-            if limits.upperBound > limits.lowerBound {
-                verticalFraction = min(1, max(0, (newFrame.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
-            }
-        }
     }
 
     func handleSwipeToHideOrShowGesture(for originalFrame: CGRect, translation: CGSize) -> Bool {
@@ -783,8 +793,10 @@ class AppInfoProvider {
     }
 
     @objc public func toggleDockCollapse() {
-        isCollapsed.toggle()
-        updateDockFrame()
+        DispatchQueue.main.async {
+            self.isCollapsed.toggle()
+            self.updateDockFrame()
+        }
     }
 
     // Toggle dock hide/show state
@@ -1137,26 +1149,17 @@ struct ReturnToContainerButtonView: View {
 @available(iOS 16.0, *)
 struct AppIconView: View {
     let app: DockAppModel
+    @State private var isPressed = false
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
     @LCDarkModeIcon private var fallbackDarkIcon: Bool = false
     private var darkModeIcon: Bool { dockManager.appListUsesDarkIcons ?? fallbackDarkIcon }
-    @State private var iconRequest = UUID()
-
     
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
     }
     
-    private var iconShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: iconSize * IconImageView.cornerRadiusRatio, style: .continuous)
-    }
-
-    private var isActive: Bool {
-        dockManager.activeAppUUID == app.appUUID
-    }
-
     private var taskName: String {
         guard dockManager.apps.contains(where: { $0 !== app && $0.appName == app.appName }),
               let container = app.appInfo?.containers.first(where: { $0.folderName == app.appUUID }),
@@ -1164,49 +1167,41 @@ struct AppIconView: View {
         return "\(app.appName) · \(container.name)"
     }
 
-    private var closeTitle: String {
-        String.localizedStringWithFormat("lc.multitask.closeApp".loc, taskName)
-    }
-
     var body: some View {
-        Button {
-            if dockManager.bringMultitaskViewToFront(uuid: app.appUUID) {
-                dockManager.tapFeedback()
+        Group {
+            if isLoading && appIcon == nil {
+                LoadingIconView()
+            } else if let icon = appIcon {
+                IconImageView(icon: icon)
+            } else {
+                RoundedRectangle(cornerRadius: 16)
+                .fill(Color.gray.opacity(0.3))
             }
-        } label: {
-            Group {
-                if isLoading && appIcon == nil {
-                    LoadingIconView()
-                } else if let icon = appIcon {
-                    IconImageView(icon: icon)
-                } else {
-                    iconShape.fill(Color.gray.opacity(0.3))
-                }
-            }
-            .frame(width: iconSize, height: iconSize, alignment: .center)
-            .overlay(alignment: .bottomLeading) {
-                if isActive {
-                    ActiveAppDot()
-                        .padding(4)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .overlay {
-                if dockManager.slowClose.contains(app.id) {
-                    ZStack {
-                        Color.black.opacity(0.45)
-                        ProgressView().tint(.white)
-                    }
-                }
-            }
-            .clipShape(iconShape)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        // Anchor the system lift to the icon square, without the outer shadow.
-        .frame(width: iconSize, height: iconSize, alignment: .center)
-        .contentShape(.contextMenuPreview, iconShape)
+        .frame(width: iconSize, height: iconSize)
+        .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
+        .scaleEffect(isPressed ? 1.15 : 1.0)
+        .animation(.easeInOut(duration: 0.1), value: isPressed)
+        .animation(.easeInOut(duration: MultitaskDockManager.Constants.standardAnimationDuration), value: dockManager.settingsChanged)
+        .onAppear {
+            loadAppIcon()
+        }
+        .onChange(of: darkModeIcon) { _ in
+            loadAppIcon()
+        }
+        .onPressGesture(
+            onPress: {
+                isPressed = true
+            },
+            onRelease: { _ in
+                isPressed = false
+                let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
+                impactFeedback.impactOccurred()
+                let _ = dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
+            }
+        )
+        .contentShape(Rectangle())
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: iconSize * IconImageView.cornerRadiusRatio))
         .contextMenu {
             let others = dockManager.apps.filter { $0 !== app && $0.view != nil && !dockManager.pendingClose.contains($0.id) }
             Section {
@@ -1222,23 +1217,9 @@ struct AppIconView: View {
                 Text(verbatim: taskName)
             }
         }
-        .disabled(dockManager.pendingClose.contains(app.id))
-        .accessibilityValue(Text(dockManager.slowClose.contains(app.id) ? "lc.multitask.closing".loc : ""))
-        .accessibilityLabel(Text(taskName))
-        .accessibilityAddTraits(isActive ? .isSelected : [])
-        .accessibilityAction(named: Text(closeTitle)) {
-            dockManager.closeApp(app)
-        }
-        .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
-        .onAppear { loadAppIcon() }
-        .onChange(of: darkModeIcon) { _ in loadAppIcon() }
     }
 
     private func loadAppIcon() {
-        let request = UUID()
-        iconRequest = request
-        let darkModeIcon = self.darkModeIcon
-        isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
             var finalIcon: UIImage?
             
@@ -1251,21 +1232,27 @@ struct AppIconView: View {
             }
             
             DispatchQueue.main.async {
-                guard self.iconRequest == request else { return }
-                if let finalIcon { self.appIcon = finalIcon }
+                self.appIcon = finalIcon
                 self.isLoading = false
             }
         }
     }
 }
 
-private struct ActiveAppDot: View {
-    var body: some View {
-        Circle()
-            .fill(Color(red: 0.16, green: 0.84, blue: 0.38))
-            .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
-            .frame(width: 7, height: 7)
-
+// MARK: - Press Gesture Helper
+extension View {
+    func onPressGesture(onPress: @escaping () -> Void, onRelease: @escaping (_ location: CGPoint) -> Void) -> some View {
+        self.simultaneousGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { value in
+                    if value.translation == CGSize.zero {
+                        onPress()
+                    }
+                }
+                .onEnded { value in
+                    onRelease(value.startLocation)
+                }
+        )
     }
 }
 
