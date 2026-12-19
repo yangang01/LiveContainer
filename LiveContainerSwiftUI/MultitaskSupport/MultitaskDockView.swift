@@ -1278,6 +1278,25 @@ private final class GuestDockRevealWindow: UIWindow {
 }
 
 // MARK: - SwiftUI Dock View
+private struct DockBackgroundModifier: ViewModifier {
+    let isHidden: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
+            content.glassEffect(.regular, in: .rect(cornerRadius: 15))
+        } else {
+            content.background(
+                RoundedRectangle(cornerRadius: 15)
+                    .fill(Color.black.opacity(isHidden ? 0.3 : 0.7))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15)
+                            .stroke(Color.white.opacity(isHidden ? 0.1 : 0.3), lineWidth: 1)
+                    )
+            )
+        }
+    }
+}
+
 @available(iOS 16.0, *)
 public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
@@ -1348,20 +1367,7 @@ public struct MultitaskDockSwiftView: View {
                 }
             }
             .padding(dynamicPadding)
-            .modifier { content in
-                if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
-                    content.glassEffect(.regular, in: .rect(cornerRadius: 15))
-                } else {
-                    content.background(
-                        RoundedRectangle(cornerRadius: 15)
-                            .fill(Color.black.opacity(dockManager.isDockHidden ? 0.3 : 0.7))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 15)
-                                    .stroke(Color.white.opacity(dockManager.isDockHidden ? 0.1 : 0.3), lineWidth: 1)
-                            )
-                    )
-                }
-            }
+            .modifier(DockBackgroundModifier(isHidden: dockManager.isDockHidden))
             .overlay(alignment: .bottom) {
                 if dockManager.isAutoHideImminent && !dockManager.isDockHidden {
                     Capsule()
