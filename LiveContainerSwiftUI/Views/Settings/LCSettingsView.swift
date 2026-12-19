@@ -275,7 +275,12 @@ struct LCSettingsView: View {
                         let autoHide = defaults.bool(forKey: "LCAutoHideDockAfterSwitch")
                         let autoHideMode = defaults.string(forKey: "LCAutoHideDockMode") ?? "tuck"
                         let autoHideDelay = Int(defaults.double(forKey: "LCAutoHideDockDelay"))
-                        let runningTasks = MultitaskDockManager.shared.apps.count
+                        let runningTasks: Int
+                        if #available(iOS 16.0, *) {
+                            runningTasks = MultitaskDockManager.shared.apps.count
+                        } else {
+                            runningTasks = 0
+                        }
                         let returnStatus = floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
                         UIPasteboard.general.string = [
                             LCUtils.getVersionInfo() ?? "LiveContainer",
