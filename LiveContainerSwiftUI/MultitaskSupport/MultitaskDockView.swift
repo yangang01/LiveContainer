@@ -169,7 +169,6 @@ class AppInfoProvider {
 
     @objc public var windowHostingView = VirtualWindowsHostView()
     private var dockEdgeGestures: [UIScreenEdgePanGestureRecognizer] = []
-    private var revealWindow: DockRevealWindow?
     internal var hostingController: UIHostingController<AnyView>?
 
     public struct Constants {
@@ -346,7 +345,6 @@ class AppInfoProvider {
             }.first
         if activeAppUUID != foreground {
             activeAppUUID = foreground
-            if isVisible && isDockHidden { updateDockFrame(animated: false) }
         }
     }
 
@@ -401,99 +399,20 @@ class AppInfoProvider {
         guard let hostingController else { return }
         if isDockOnRight != onRight { isDockOnRight = onRight }
 
-        let width = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize / 2) : dockWidth
-        let height = isDockHidden ? max(Constants.edgeHandleHitSize, adaptiveIconSize) : calculateTargetDockHeight(forWidth: width)
-        let x = calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
+        let width = dockWidth
+        let height = calculateTargetDockHeight(forWidth: width)
+        let x = isDockHidden ? (onRight ? window.bounds.maxX + 16 : window.bounds.minX - width - 16)
+            : calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
         let limits = verticalLimits(in: window)
         let center = limits.lowerBound + verticalFraction * (limits.upperBound - limits.lowerBound)
         let y = max(limits.lowerBound, min(center - height / 2, limits.upperBound - height))
         let frame = CGRect(x: x, y: y, width: width, height: height)
         hostingController.view.isUserInteractionEnabled = !isDockHidden
-        applyNewFrame(frame, for: hostingController, animated: animated)
-        updateRevealHandle(in: window, frame: frame, onRight: onRight)
+        applyNewFrame(frame, for: hostingController, animated: animated && !UIAccessibility.isReduceMotionEnabled)
     }
 
     func tapFeedback() {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.45)
-    }
-
-    private func updateRevealHandle(in window: UIWindow, frame: CGRect, onRight: Bool) {
-        guard isVisible, isDockHidden, activeAppUUID != nil, !apps.isEmpty, let scene = window.windowScene else {
-            revealWindow?.isHidden = true
-            return
-        }
-
-        // The Guest can receive touches even where the SwiftUI Dock is visible.
-        // Give the small handle its own non-key window with pass-through outside it.
-        if revealWindow?.windowScene !== scene {
-            revealWindow?.isHidden = true
-            let icon = CollapsedDockView()
-                .environmentObject(self)
-            let overlay = DockRevealWindow(windowScene: scene, icon: AnyView(icon))
-            overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
-            overlay.handle.addTarget(self, action: #selector(handleTouchBegan), for: .touchDown)
-            overlay.handle.addTarget(self, action: #selector(showDockFromHidden), for: .touchUpInside)
-            overlay.handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handleRevealPan(_:))))
-            revealWindow = overlay
-        }
-        guard let revealWindow, let surface = revealWindow.rootViewController?.view else { return }
-        revealWindow.frame = scene.coordinateSpace.bounds
-        revealWindow.layoutIfNeeded()
-        revealWindow.placeHandle(in: window.convert(frame, to: surface),
-                                 iconSize: adaptiveIconSize, onRight: onRight)
-        if revealWindow.isHidden { logState("Edge handle presented") }
-        revealWindow.isHidden = false
-    }
-
-    @objc private func handleTouchBegan() {
-        logState("Edge handle received touch")
-    }
-
-    private enum HandlePanIntent { case pending, move, inward, ignore }
-    private var handlePanIntent = HandlePanIntent.pending
-    private var handleStartFraction: CGFloat = 0.5
-    private var handleStartCenter: CGFloat = 0
-
-    @objc private func handleRevealPan(_ gesture: UIPanGestureRecognizer) {
-        guard isDockHidden, let window = keyWindow, let overlay = revealWindow else { return }
-        let translation = gesture.translation(in: overlay)
-        switch gesture.state {
-        case .began:
-            handlePanIntent = .pending
-            handleStartFraction = verticalFraction
-            handleStartCenter = overlay.handle.convert(overlay.handle.bounds, to: window).midY
-        case .cancelled, .failed:
-            if handlePanIntent == .move {
-                verticalFraction = handleStartFraction
-                applyDockPosition(onRight: isDockOnRight, in: window, animated: false)
-            }
-            return
-        case .changed, .ended:
-            break
-        default:
-            return
-        }
-
-        let horizontal = abs(translation.x)
-        let vertical = abs(translation.y)
-        let inward = isDockOnRight ? -translation.x : translation.x
-        if handlePanIntent == .pending, max(horizontal, vertical) >= 8 {
-            if vertical > horizontal * 1.2 {
-                handlePanIntent = .move
-            } else if horizontal > vertical * 1.2 {
-                handlePanIntent = inward > 0 ? .inward : .ignore
-            }
-        }
-        if handlePanIntent == .inward, inward >= Constants.edgeSwipeThreshold {
-            handlePanIntent = .ignore
-            showDock(animated: false, revealSource: "handle drag")
-        } else if handlePanIntent == .move {
-            let limits = verticalLimits(in: window)
-            guard limits.upperBound > limits.lowerBound else { return }
-            verticalFraction = min(1, max(0, (handleStartCenter + translation.y - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
-            applyDockPosition(onRight: isDockOnRight, in: window, animated: false)
-            if gesture.state == .ended { savePlacement(onRight: isDockOnRight) }
-        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     // MARK: - Frame Calculation Helpers
@@ -662,7 +581,6 @@ class AppInfoProvider {
 
         DispatchQueue.main.async {
             guard self.isVisible, self.apps.isEmpty else { return }
-            self.revealWindow?.isHidden = true
             self.dragStart = nil
             UIView.animate(
                 withDuration: Constants.standardAnimationDuration,
@@ -731,7 +649,6 @@ class AppInfoProvider {
         dragStart = nil
         isVisible = false
         hostingController?.view.isHidden = true
-        revealWindow?.isHidden = true
         setupEdgeGestureRecognizers()
         for app in apps {
             closeApp(app)
@@ -777,11 +694,7 @@ class AppInfoProvider {
         }
 
         guard let start = dragStart else { return }
-        var dragged = start.frame.offsetBy(dx: translation.x, dy: translation.y)
-        if isCollapsed {
-            let centerX = min(window.bounds.maxX, max(window.bounds.minX, dragged.midX))
-            dragged.origin.x = centerX - dragged.width / 2
-        }
+        let dragged = start.frame.offsetBy(dx: translation.x, dy: translation.y)
         switch gesture.state {
         case .began, .changed:
             dock.frame = dragged
@@ -790,14 +703,14 @@ class AppInfoProvider {
             dock.frame = completed ? dragged : start.frame
             dragStart = nil
 
-            var tuckOrigin: CGPoint?
+            var tucked = false
             var onRight = start.onRight
             let horizontalSwipe = completed && abs(translation.x) > abs(translation.y)
                 && abs(translation.x) >= Constants.hideGestureThreshold
             if horizontalSwipe {
                 let outward = onRight ? translation.x > 0 : translation.x < 0
                 if outward {
-                    tuckOrigin = CGPoint(x: dragged.midX, y: dragged.midY)
+                    tucked = true
                     setDockHidden(true)
                     tapFeedback()
                 } else {
@@ -807,15 +720,12 @@ class AppInfoProvider {
 
             if completed {
                 let limits = verticalLimits(in: window)
-                if (tuckOrigin != nil || abs(translation.y) > abs(translation.x)), limits.upperBound > limits.lowerBound {
+                if (tucked || abs(translation.y) > abs(translation.x)), limits.upperBound > limits.lowerBound {
                     verticalFraction = min(1, max(0, (dragged.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
                 }
                 savePlacement(onRight: onRight)
             }
-            applyDockPosition(onRight: onRight, in: window, animated: tuckOrigin == nil)
-            if let tuckOrigin {
-                revealWindow?.animateTuck(from: tuckOrigin, in: window, onRight: onRight)
-            }
+            applyDockPosition(onRight: onRight, in: window, animated: true)
             setupEdgeGestureRecognizers()
         default:
             break
@@ -863,11 +773,7 @@ class AppInfoProvider {
     }
 
     @objc public func toggleDockCollapse() {
-        if isCollapsed {
-            tapFeedback()
-        } else {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.65)
-        }
+        tapFeedback()
         isCollapsed.toggle()
         updateDockFrame()
     }
@@ -941,61 +847,6 @@ class AppInfoProvider {
     }
 }
 
-@available(iOS 16.0, *)
-private final class DockRevealWindow: UIWindow {
-    let handle = UIButton(type: .custom)
-    private let iconController: UIHostingController<AnyView>
-
-    override var canBecomeKey: Bool { false }
-
-    init(windowScene: UIWindowScene, icon: AnyView) {
-        iconController = UIHostingController(rootView: icon)
-        super.init(windowScene: windowScene)
-        backgroundColor = .clear
-        isOpaque = false
-        let controller = UIViewController()
-        controller.view.backgroundColor = .clear
-        rootViewController = controller
-        handle.accessibilityLabel = "lc.multitask.expandDock".loc
-        handle.clipsToBounds = false
-        handle.alpha = 0.46
-        controller.view.addSubview(handle)
-        controller.addChild(iconController)
-        iconController.view.backgroundColor = .clear
-        iconController.view.isUserInteractionEnabled = false
-        iconController.view.accessibilityElementsHidden = true
-        handle.addSubview(iconController.view)
-        iconController.didMove(toParent: controller)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func placeHandle(in frame: CGRect, iconSize: CGFloat, onRight: Bool) {
-        handle.frame = frame
-        let half = iconSize / 2
-        let x = onRight ? frame.width - half : -half
-        iconController.view.frame = CGRect(x: x, y: (frame.height - iconSize) / 2,
-                                           width: iconSize, height: iconSize)
-    }
-
-    func animateTuck(from origin: CGPoint, in window: UIWindow, onRight: Bool) {
-        guard !UIAccessibility.isReduceMotionEnabled else { return }
-        let target = handle.convert(handle.bounds, to: window)
-        let endX = onRight ? target.maxX : target.minX
-        handle.transform = CGAffineTransform(translationX: origin.x - endX, y: origin.y - target.midY)
-        handle.alpha = 1
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction, .beginFromCurrentState]) {
-            self.handle.transform = .identity
-            self.handle.alpha = 0.46
-        }
-    }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard let hit = super.hitTest(point, with: event) else { return nil }
-        return hit === handle || hit.isDescendant(of: handle) ? hit : nil
-    }
-}
-
 // MARK: - SwiftUI Dock View
 @available(iOS 16.0, *)
 public struct MultitaskDockSwiftView: View {
@@ -1003,7 +854,7 @@ public struct MultitaskDockSwiftView: View {
     
     public var body: some View {
         GeometryReader { g in
-            if !dockManager.isDockHidden {
+            if dockManager.isVisible {
                 VStack(spacing: 8) {
                     if dockManager.isCollapsed {
                         CollapsedDockView()
@@ -1058,6 +909,7 @@ public struct MultitaskDockSwiftView: View {
 
 
         .ignoresSafeArea()
+        .accessibilityHidden(dockManager.isDockHidden)
         .animation(.spring(response: MultitaskDockManager.Constants.standardAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.isCollapsed)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.dockWidth)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.settingsChanged)
@@ -1160,7 +1012,7 @@ struct CollapsedDockView: View {
                 )
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
-            Image(systemName: dockManager.isDockHidden ? (dockManager.isDockOnRight ? "chevron.left" : "chevron.right") : "chevron.up")
+            Image(systemName: "chevron.up")
                 .foregroundColor(.white)
                 .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
                 .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
