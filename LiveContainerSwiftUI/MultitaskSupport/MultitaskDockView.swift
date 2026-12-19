@@ -194,6 +194,16 @@ class AppInfoProvider {
         static let maxHeightRatioOfAvailableArea: CGFloat = 0.85
         
         // MARK: - Animation & Interaction
+        static var dockHiddenOffset: CGFloat {
+            get {
+                let ans = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
+                if ans != 0 {
+                    return ans * 2 / 3
+                } else {
+                    return 50
+                }
+            }
+        }
         static let edgeSwipeThreshold: CGFloat = 30.0
         
         static let standardAnimationDuration: TimeInterval = 0.3
@@ -389,14 +399,12 @@ class AppInfoProvider {
 
         let width = dockWidth
         let height = calculateTargetDockHeight(forWidth: width)
-        let x = isDockHidden ? (onRight ? window.bounds.maxX + 16 : window.bounds.minX - width - 16)
-            : calculateTargetX(isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
+        let x = calculateTargetX(isDockHidden: isDockHidden, isOnRightSide: onRight, dockWidth: width, screenWidth: window.bounds.width)
         let limits = verticalLimits(in: window)
         let center = limits.lowerBound + verticalFraction * (limits.upperBound - limits.lowerBound)
         let y = max(limits.lowerBound, min(center - height / 2, limits.upperBound - height))
         let frame = CGRect(x: x, y: y, width: width, height: height)
-        hostingController.view.isUserInteractionEnabled = !isDockHidden
-        applyNewFrame(frame, for: hostingController, animated: animated && !UIAccessibility.isReduceMotionEnabled)
+        applyNewFrame(frame, for: hostingController, animated: animated)
     }
 
     func tapFeedback() {
@@ -415,7 +423,7 @@ class AppInfoProvider {
         }
     }
 
-    private func calculateTargetX(isOnRightSide: Bool, dockWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
+    func calculateTargetX(isDockHidden: Bool, isOnRightSide: Bool, dockWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
 
         let safeInsets = self.safeAreaInsets
         var ans : CGFloat
@@ -425,12 +433,17 @@ class AppInfoProvider {
                 ans -= safeInsets.right
             }
 
+            if isDockHidden {
+                ans += Constants.dockHiddenOffset
+            }
         } else {
             ans = 0
             if self.hostingController?.view.window?.windowScene?.interfaceOrientation == UIInterfaceOrientation.landscapeRight {
                 ans += safeInsets.left
             }
-
+            if isDockHidden {
+                ans -= Constants.dockHiddenOffset
+            }
         }
         
         return ans;
@@ -667,55 +680,67 @@ class AppInfoProvider {
         }
     }
 
-    func beginDockDrag() -> Bool {
-        guard dragStart == nil, isVisible, !isDockHidden,
-              let dock = hostingController?.viewIfLoaded, let window = dock.window else { return false }
-        dragStart = (dock.frame, dock.frame.minX > window.bounds.midX)
-        return true
-    }
+    @objc public func updateFrameAfterAnimation(finalOffset: CGSize) {
+        guard let hostingController = self.hostingController else { return }
 
-    func finishDockDrag(_ translation: CGSize) -> CGSize {
-        guard let start = dragStart, let window = hostingController?.viewIfLoaded?.window else { return .zero }
-        let moved = start.frame.offsetBy(dx: translation.width, dy: translation.height)
-        let horizontal = abs(translation.width) > abs(translation.height)
-        let inward = start.onRight ? translation.width < 0 : translation.width > 0
-        let crossesCenter = start.onRight ? moved.minX < window.bounds.midX : moved.maxX > window.bounds.midX
-        if horizontal && inward && crossesCenter {
-            return dockDragOffset(to: moved.midX > window.bounds.midX, frame: moved, start: start.frame, window: window)
+        let newFrame = hostingController.view.frame.offsetBy(dx: finalOffset.width, dy: finalOffset.height)
+
+        hostingController.view.frame = newFrame
+        if let window = hostingController.view.window {
+            isDockOnRight = newFrame.midX > window.bounds.midX
+            let limits = verticalLimits(in: window)
+            if limits.upperBound > limits.lowerBound {
+                verticalFraction = min(1, max(0, (newFrame.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+            }
         }
-        let outward = start.onRight ? translation.width > 0 : translation.width < 0
-        if outward {
-            setDockHidden(true)
-            applyDockPosition(onRight: start.onRight, in: window, animated: true)
-            setupEdgeGestureRecognizers()
-            tapFeedback()
-            return .zero
+    }
+
+    func handleSwipeToHideOrShowGesture(for originalFrame: CGRect, translation: CGSize) -> Bool {
+        let screenWidth = keyWindow!.bounds.width
+        let isOnRightSide = originalFrame.origin.x > screenWidth / 2
+        let isSwipingAway = (isOnRightSide && translation.width > 0) || (!isOnRightSide && translation.width < 0)
+
+        if isSwipingAway {
+            guard !self.isDockHidden else { return false }
+            self.hideDockToSide()
+            let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
+            impactFeedback.impactOccurred()
+            return true
+        } else {
+            guard self.isDockHidden else { return false }
+            self.showDockFromHidden()
+            let impactFeedback = UIImpactFeedbackGenerator(style: .light)
+            impactFeedback.impactOccurred()
+            return true
         }
-        return dockDragOffset(to: start.onRight, frame: moved, start: start.frame, window: window)
     }
 
-    private func dockDragOffset(to right: Bool, frame: CGRect, start: CGRect, window: UIWindow) -> CGSize {
-        let limits = verticalLimits(in: window)
-        let y = max(limits.lowerBound, min(frame.minY, limits.upperBound - frame.height))
-        let x = calculateTargetX(isOnRightSide: right, dockWidth: frame.width, screenWidth: window.bounds.width)
-        return CGSize(width: x - start.minX, height: y - start.minY)
-    }
+    // Check if gesture is for cross-screen movement (left to right or vice versa)
+    func isPositionChangeGesture(for originalFrame: CGRect, translation: CGSize) -> Bool {
+        let horizontalDistance = abs(translation.width)
+        let verticalDistance = abs(translation.height)
 
-    func commitDockDrag(_ offset: CGSize) {
-        guard let start = dragStart else { return }
-        dragStart = nil
-        guard !isDockHidden, let window = hostingController?.viewIfLoaded?.window else { return }
-        let frame = start.frame.offsetBy(dx: offset.width, dy: offset.height)
-        let limits = verticalLimits(in: window)
-        if limits.upperBound > limits.lowerBound {
-            verticalFraction = min(1, max(0, (frame.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+        guard !self.isDockHidden, horizontalDistance > verticalDistance else {
+            return false
         }
-        let right = frame.midX > window.bounds.midX
-        savePlacement(onRight: right)
-        applyDockPosition(onRight: right, in: window, animated: false)
-    }
 
-    func cancelDockDrag() { dragStart = nil }
+        let screenWidth = keyWindow!.bounds.width
+        let isOnRightSide = originalFrame.origin.x > screenWidth / 2
+
+        guard !self.isDockHidden else { return false }
+
+        let isMovingToOtherSide = (isOnRightSide && translation.width < 0) || (!isOnRightSide && translation.width > 0)
+        guard isMovingToOtherSide else { return false }
+
+        let draggedX = originalFrame.origin.x + translation.width
+        let screenCenter = screenWidth / 2
+
+        if isOnRightSide {
+            return draggedX < screenCenter
+        } else {
+            return (draggedX + originalFrame.width) > screenCenter
+        }
+    }
 
     @discardableResult
     func bringMultitaskViewToFront(uuid: String) -> Bool {
@@ -758,7 +783,6 @@ class AppInfoProvider {
     }
 
     @objc public func toggleDockCollapse() {
-        tapFeedback()
         isCollapsed.toggle()
         updateDockFrame()
     }
@@ -778,7 +802,11 @@ class AppInfoProvider {
     }
     
     @objc public func showDockFromHidden() {
-        showDock(animated: false, revealSource: "handle tap")
+        DispatchQueue.main.async {
+            self.isDockHidden = false
+            self.updateDockFrame()
+            self.setupEdgeGestureRecognizers()
+        }
     }
     
     @objc public func hideDockToSide() {
@@ -804,16 +832,15 @@ class AppInfoProvider {
     }
 
     @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
-        guard dragStart == nil, isVisible, isDockEnabled(), isDockHidden,
-              gesture.state == .began || gesture.state == .changed else {
+        guard isDockHidden, gesture.state == .began || gesture.state == .changed else {
             return
         }
         
-        if abs(gesture.translation(in: gesture.view).x) > Constants.edgeSwipeThreshold {
-            setDockHidden(false)
-            updateDockFrame()
-            setupEdgeGestureRecognizers()
-            tapFeedback()
+        let translation = gesture.translation(in: gesture.view)
+        let swipeDistance = abs(translation.x)
+
+        if swipeDistance > Constants.edgeSwipeThreshold {
+            showDockFromHidden()
         }
     }
 
@@ -832,64 +859,59 @@ class AppInfoProvider {
 @available(iOS 16.0, *)
 public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
-    
     @State private var dragOffset = CGSize.zero
-    @State private var settling = false
-    @GestureState private var dragging = false
+    @State private var isMoving: Bool = false
+    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
+
+    // Calculate dynamic padding based on user settings
+    private var dynamicPadding: CGFloat {
+        let basePadding: CGFloat = 4
+        let extraPadding = (dockManager.dockWidth - MultitaskDockManager.Constants.defaultDockWidth) * 0.2
+        return max(basePadding, basePadding + extraPadding)
+    }
 
     public var body: some View {
         GeometryReader { g in
-            if dockManager.isVisible {
-                VStack(spacing: 8) {
-                    if dockManager.isCollapsed {
-                        CollapsedDockView()
-                            .modifier(DockDragHandle(label: "lc.multitask.expandDock".loc,
-                                                     action: dockManager.toggleDockCollapse))
-                    } else {
-                        VStack(spacing: 8) {
-                            CollapseButtonView()
-                                .modifier(DockDragHandle(label: "lc.multitask.collapseDock".loc,
-                                                         action: dockManager.toggleDockCollapse))
-
-                            DockReturnButton()
-
-                            let spacing = MultitaskDockManager.Constants.dockContentSpacing
-                            let iconSize = dockManager.adaptiveIconSize
-                            let listHeight = CGFloat(dockManager.apps.count) * iconSize
-                                + CGFloat(max(0, dockManager.apps.count - 1)) * spacing
-                            let availableHeight = max(0, g.size.height - 2 * (dockManager.contentPadding + iconSize + spacing))
-                            ScrollView(showsIndicators: false) {
-                                LazyVStack(spacing: spacing) {
-                                    ForEach(dockManager.apps) { app in
-                                        AppIconView(app: app)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity)
+            VStack(spacing: 8) {
+                if dockManager.isCollapsed {
+                    CollapsedDockView(isHidden: dockManager.isDockHidden)
+                        .onTapGesture {
+                            dockManager.toggleDockCollapse()
+                        }
+                } else {
+                    VStack(spacing: 8) {
+                        CollapseButtonView()
+                            .onTapGesture {
+                                dockManager.toggleDockCollapse()
                             }
-                            .scrollDisabled(listHeight <= availableHeight + 0.001)
-                            .frame(height: min(listHeight, availableHeight))
+
+                        DockReturnButton()
+
+                        ForEach(dockManager.apps) { app in
+                            AppIconView(app: app)
                         }
                     }
                 }
-                .padding(dockManager.contentPadding)
-                .modifier { content in
-                    if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
-                        content.glassEffect(.regular, in: .rect(cornerRadius: 15))
-                    } else {
-                        content.background(
-                            RoundedRectangle(cornerRadius: 15)
-                                .fill(Color.black.opacity(0.7))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 15)
-                                        .stroke(Color.white.opacity(0.3), lineWidth: 1)
-                                )
-                        )
-                    }
-                }
-                .scaleEffect(dockManager.isVisible ? 1.0 : 0.8)
-                .offset(dragOffset)
-                .position(x: g.size.width / 2, y: g.size.height / 2)
             }
+            .padding(dynamicPadding)
+            .modifier { content in
+                if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
+                    content.glassEffect(.regular, in: .rect(cornerRadius: 15))
+                } else {
+                    content.background(
+                        RoundedRectangle(cornerRadius: 15)
+                            .fill(Color.black.opacity(dockManager.isDockHidden ? 0.3 : 0.7))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 15)
+                                    .stroke(Color.white.opacity(dockManager.isDockHidden ? 0.1 : 0.3), lineWidth: 1)
+                            )
+                    )
+                }
+            }
+            .scaleEffect(dockManager.isVisible ? 1.0 : 0.8)
+            .opacity(dockManager.isDockHidden ? (hideCollapsedDock && dockManager.isCollapsed ? 0.01 : 0.4) : 1.0)
+            .offset(dragOffset)
+            .position(x: g.size.width / 2, y: g.size.height / 2)
         }
 
 
@@ -897,36 +919,96 @@ public struct MultitaskDockSwiftView: View {
         .ignoresSafeArea()
         .gesture(
             DragGesture(minimumDistance: 5)
-                .updating($dragging) { _, moving, _ in moving = true }
-                .onChanged { value in
-                    guard !settling, dragOffset != .zero || dockManager.beginDockDrag() else { return }
-                    dragOffset = value.translation
-                }
-                .onEnded { value in
-                    guard !settling, dragOffset != .zero else { return }
-                    settling = true
-                    let target = dockManager.finishDockDrag(value.translation)
-                    let duration = MultitaskDockManager.Constants.longAnimationDuration
-                    withAnimation(.spring(response: duration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping)) {
-                        dragOffset = target
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
-                        dockManager.commitDockDrag(target)
-                        dragOffset = .zero
-                        settling = false
-                    }
-                }
-        )
-        .onChange(of: dragging) { moving in
-            guard !moving else { return }
-            DispatchQueue.main.async {
-                guard !dragging, !settling else { return }
-                dockManager.cancelDockDrag()
-                dragOffset = .zero
+            .onChanged { value in
+                self.isMoving = true
+                self.dragOffset = value.translation
             }
-        }
-        .accessibilityHidden(dockManager.isDockHidden)
+            .onEnded { value in
+                self.isMoving = true
+
+                let hcFrame = dockManager.hostingController?.view.frame ?? .zero
+
+                let currentPhysicalFrame = hcFrame.offsetBy(dx: self.dragOffset.width, dy: self.dragOffset.height)
+
+                if dockManager.isPositionChangeGesture(for: hcFrame, translation: value.translation) {
+                    let screenBounds = dockManager.keyWindow!.bounds
+                    let targetX = dockManager.calculateTargetX(isDockHidden: false, isOnRightSide: currentPhysicalFrame.midX > screenBounds.width / 2, dockWidth: dockManager.dockWidth, screenWidth: screenBounds.width)
+
+                    let safeAreaInsets = dockManager.safeAreaInsets
+                    let dockVerticalMargin = MultitaskDockManager.Constants.dockVerticalMargin
+                    let minY = safeAreaInsets.top + dockVerticalMargin
+                    let maxY = screenBounds.height - safeAreaInsets.bottom - currentPhysicalFrame.height - dockVerticalMargin
+                    let targetY = max(minY, min(maxY, currentPhysicalFrame.origin.y))
+
+                    let finalPhysicalPosition = CGPoint(x: targetX, y: targetY)
+
+                    let newOffset = CGSize(
+                        width: finalPhysicalPosition.x - hcFrame.origin.x,
+                        height: finalPhysicalPosition.y - hcFrame.origin.y
+                    )
+
+                    let animationDuration = MultitaskDockManager.Constants.longAnimationDuration
+
+                    withAnimation(.spring(response: animationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping)) {
+                        self.dragOffset = newOffset
+                    }
+
+                    DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration) {
+                        dockManager.updateFrameAfterAnimation(finalOffset: newOffset)
+
+                        self.dragOffset = .zero
+
+                        self.isMoving = false
+                    }
+                    return
+                }
+
+                if dockManager.handleSwipeToHideOrShowGesture(for: hcFrame, translation: value.translation) {
+                    withAnimation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping)) {
+                        self.dragOffset = .zero
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + MultitaskDockManager.Constants.longAnimationDuration) {
+                        self.isMoving = false
+                    }
+                    return
+                }
+
+                let screenBounds = dockManager.keyWindow!.bounds
+                let safeAreaInsets = dockManager.safeAreaInsets
+                let dockVerticalMargin = MultitaskDockManager.Constants.dockVerticalMargin
+                let minY = safeAreaInsets.top + dockVerticalMargin
+                let maxY = screenBounds.height - safeAreaInsets.bottom - currentPhysicalFrame.height - dockVerticalMargin
+                let targetY = max(minY, min(maxY, currentPhysicalFrame.origin.y))
+
+                let targetX: CGFloat
+
+                let isOnRightSide = hcFrame.origin.x > screenBounds.width / 2
+                targetX = dockManager.calculateTargetX(isDockHidden: dockManager.isDockHidden, isOnRightSide: isOnRightSide, dockWidth: currentPhysicalFrame.width, screenWidth: screenBounds.width)
+
+                let finalPhysicalPosition = CGPoint(x: targetX, y: targetY)
+
+                let newOffset = CGSize(
+                    width: finalPhysicalPosition.x - hcFrame.origin.x,
+                    height: finalPhysicalPosition.y - hcFrame.origin.y
+                )
+
+                let animationDuration = MultitaskDockManager.Constants.longAnimationDuration
+
+                withAnimation(.spring(response: animationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping)) {
+                    self.dragOffset = newOffset
+                }
+
+                DispatchQueue.main.asyncAfter(deadline: .now() + animationDuration) {
+                    dockManager.updateFrameAfterAnimation(finalOffset: newOffset)
+
+                    self.dragOffset = .zero
+
+                    self.isMoving = false
+                }
+            }
+        )
         .animation(.spring(response: MultitaskDockManager.Constants.standardAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.isCollapsed)
+        .animation(.spring(response: MultitaskDockManager.Constants.standardAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.isDockHidden)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.dockWidth)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.settingsChanged)
     }
@@ -941,7 +1023,6 @@ private struct DockReturnButton: View {
     var body: some View {
         Button {
             dockManager.returnToContainer()
-            dockManager.tapFeedback()
         } label: {
             ReturnToContainerButtonView()
         }
@@ -961,24 +1042,10 @@ private struct DockReturnButton: View {
     }
 }
 
-@available(iOS 16.0, *)
-private struct DockDragHandle: ViewModifier {
-    let label: String
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .contentShape(Rectangle())
-            .onTapGesture(perform: action)
-            .accessibilityRepresentation {
-                Button(action: action) { Text(label) }
-            }
-    }
-}
-
 // MARK: - Collapsed Dock View
 @available(iOS 16.0, *)
 struct CollapsedDockView: View {
+    let isHidden: Bool
     @EnvironmentObject var dockManager: MultitaskDockManager
 
     var body: some View {
@@ -987,8 +1054,8 @@ struct CollapsedDockView: View {
                 .fill(
                     LinearGradient(
                         gradient: Gradient(colors: [
-                            Color.blue.opacity(0.8),
-                            Color.blue.opacity(0.6)
+                            Color.blue.opacity(isHidden ? 0.4 : 0.8),
+                            Color.blue.opacity(isHidden ? 0.3 : 0.6)
                         ]),
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -996,16 +1063,26 @@ struct CollapsedDockView: View {
                 )
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
-            Image(systemName: "chevron.up")
-                .foregroundColor(.white)
-                .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
-                .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
+            Group {
+                if isHidden {
+                    Image(systemName: "eye.slash")
+                        .foregroundColor(.white.opacity(0.8))
+                        .font(.system(size: dockManager.adaptiveIconSize * 0.35, weight: .bold))
+                } else {
+                    Image(systemName: "chevron.up")
+                        .foregroundColor(.white)
+                        .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .bold))
+                }
+            }
+            .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.white.opacity(0.3), lineWidth: 1)
+                .stroke(Color.white.opacity(isHidden ? 0.2 : 0.3), lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
+        .scaleEffect(isHidden ? 0.9 : 1.0)
+        .animation(.easeInOut(duration: 0.2), value: isHidden)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.adaptiveIconSize)
     }
 }
