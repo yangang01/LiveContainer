@@ -194,18 +194,6 @@ class AppInfoProvider {
         static let maxHeightRatioOfAvailableArea: CGFloat = 0.85
         
         // MARK: - Animation & Interaction
-        static let edgeHandleHitSize: CGFloat = 44
-
-        static var hideGestureThreshold: CGFloat {
-            get {
-                let ans = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
-                if ans != 0 {
-                    return ans / 5
-                } else {
-                    return 16
-                }
-            }
-        }
         static let edgeSwipeThreshold: CGFloat = 30.0
         
         static let standardAnimationDuration: TimeInterval = 0.3
@@ -465,7 +453,7 @@ class AppInfoProvider {
                 delay: 0,
                 usingSpringWithDamping: Constants.standardSpringDamping,
                 initialSpringVelocity: Constants.standardSpringVelocity,
-                options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+                options: .curveEaseOut
             ) {
                 hostingController.view.frame = newFrame
             }
@@ -679,59 +667,56 @@ class AppInfoProvider {
         }
     }
 
-    func handleDrag(_ gesture: UIPanGestureRecognizer) {
-        guard isVisible, !isDockHidden, let dock = hostingController?.view, let window = dock.window else {
-            dragStart = nil
-            return
-        }
-
-        // The handle moves with the Dock, so measure translation in its window.
-        let translation = gesture.translation(in: window)
-        if gesture.state == .began {
-            let frame = dock.layer.presentation()?.frame ?? dock.frame
-            dragStart = (frame, dock.frame.midX >= window.bounds.midX)
-            dock.layer.removeAllAnimations()
-        }
-
-        guard let start = dragStart else { return }
-        let dragged = start.frame.offsetBy(dx: translation.x, dy: translation.y)
-        switch gesture.state {
-        case .began, .changed:
-            dock.frame = dragged
-        case .ended, .cancelled, .failed:
-            let completed = gesture.state == .ended
-            dock.frame = completed ? dragged : start.frame
-            dragStart = nil
-
-            var tucked = false
-            var onRight = start.onRight
-            let horizontalSwipe = completed && abs(translation.x) > abs(translation.y)
-                && abs(translation.x) >= Constants.hideGestureThreshold
-            if horizontalSwipe {
-                let outward = onRight ? translation.x > 0 : translation.x < 0
-                if outward {
-                    tucked = true
-                    setDockHidden(true)
-                    tapFeedback()
-                } else {
-                    onRight = dragged.midX >= window.bounds.midX
-                }
-            }
-
-            if completed {
-                let limits = verticalLimits(in: window)
-                if (tucked || abs(translation.y) > abs(translation.x)), limits.upperBound > limits.lowerBound {
-                    verticalFraction = min(1, max(0, (dragged.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
-                }
-                savePlacement(onRight: onRight)
-            }
-            applyDockPosition(onRight: onRight, in: window, animated: true)
-            setupEdgeGestureRecognizers()
-        default:
-            break
-        }
+    func beginDockDrag() -> Bool {
+        guard dragStart == nil, isVisible, !isDockHidden,
+              let dock = hostingController?.viewIfLoaded, let window = dock.window else { return false }
+        dragStart = (dock.frame, dock.frame.minX > window.bounds.midX)
+        return true
     }
-    
+
+    func finishDockDrag(_ translation: CGSize) -> CGSize {
+        guard let start = dragStart, let window = hostingController?.viewIfLoaded?.window else { return .zero }
+        let moved = start.frame.offsetBy(dx: translation.width, dy: translation.height)
+        let horizontal = abs(translation.width) > abs(translation.height)
+        let inward = start.onRight ? translation.width < 0 : translation.width > 0
+        let crossesCenter = start.onRight ? moved.minX < window.bounds.midX : moved.maxX > window.bounds.midX
+        if horizontal && inward && crossesCenter {
+            return dockDragOffset(to: moved.midX > window.bounds.midX, frame: moved, start: start.frame, window: window)
+        }
+        let outward = start.onRight ? translation.width > 0 : translation.width < 0
+        if outward {
+            setDockHidden(true)
+            applyDockPosition(onRight: start.onRight, in: window, animated: true)
+            setupEdgeGestureRecognizers()
+            tapFeedback()
+            return .zero
+        }
+        return dockDragOffset(to: start.onRight, frame: moved, start: start.frame, window: window)
+    }
+
+    private func dockDragOffset(to right: Bool, frame: CGRect, start: CGRect, window: UIWindow) -> CGSize {
+        let limits = verticalLimits(in: window)
+        let y = max(limits.lowerBound, min(frame.minY, limits.upperBound - frame.height))
+        let x = calculateTargetX(isOnRightSide: right, dockWidth: frame.width, screenWidth: window.bounds.width)
+        return CGSize(width: x - start.minX, height: y - start.minY)
+    }
+
+    func commitDockDrag(_ offset: CGSize) {
+        guard let start = dragStart else { return }
+        dragStart = nil
+        guard !isDockHidden, let window = hostingController?.viewIfLoaded?.window else { return }
+        let frame = start.frame.offsetBy(dx: offset.width, dy: offset.height)
+        let limits = verticalLimits(in: window)
+        if limits.upperBound > limits.lowerBound {
+            verticalFraction = min(1, max(0, (frame.midY - limits.lowerBound) / (limits.upperBound - limits.lowerBound)))
+        }
+        let right = frame.midX > window.bounds.midX
+        savePlacement(onRight: right)
+        applyDockPosition(onRight: right, in: window, animated: false)
+    }
+
+    func cancelDockDrag() { dragStart = nil }
+
     @discardableResult
     func bringMultitaskViewToFront(uuid: String) -> Bool {
         guard let app = apps.first(where: { $0.appUUID == uuid }), let view = runningView(for: app) else {
@@ -812,7 +797,6 @@ class AppInfoProvider {
             for edge: UIRectEdge in [.left, .right] {
                 let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
                 gesture.edges = edge
-                gesture.cancelsTouchesInView = false
                 keyWindow.addGestureRecognizer(gesture)
                 dockEdgeGestures.append(gesture)
             }
@@ -825,17 +809,14 @@ class AppInfoProvider {
             return
         }
         
-        let translation = gesture.translation(in: gesture.view)
-        revealDockAfterSwipe(translation, fromRight: gesture.edges == .right, source: "edge swipe")
-    }
-
-    func revealDockAfterSwipe(_ translation: CGPoint, fromRight: Bool, source: String) {
-        let inward = fromRight ? -translation.x : translation.x
-        if inward >= Constants.edgeSwipeThreshold, inward > abs(translation.y) {
-            showDock(animated: false, revealSource: source)
+        if abs(gesture.translation(in: gesture.view).x) > Constants.edgeSwipeThreshold {
+            setDockHidden(false)
+            updateDockFrame()
+            setupEdgeGestureRecognizers()
+            tapFeedback()
         }
     }
-    
+
     // MARK: - Multitask Mode Check
     var canReturnUsingDock: Bool {
         isDockEnabled() && isVisible && !apps.isEmpty && hostingController?.viewIfLoaded?.window != nil
@@ -852,6 +833,10 @@ class AppInfoProvider {
 public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     
+    @State private var dragOffset = CGSize.zero
+    @State private var settling = false
+    @GestureState private var dragging = false
+
     public var body: some View {
         GeometryReader { g in
             if dockManager.isVisible {
@@ -902,6 +887,7 @@ public struct MultitaskDockSwiftView: View {
                     }
                 }
                 .scaleEffect(dockManager.isVisible ? 1.0 : 0.8)
+                .offset(dragOffset)
                 .position(x: g.size.width / 2, y: g.size.height / 2)
             }
         }
@@ -909,6 +895,36 @@ public struct MultitaskDockSwiftView: View {
 
 
         .ignoresSafeArea()
+        .gesture(
+            DragGesture(minimumDistance: 5)
+                .updating($dragging) { _, moving, _ in moving = true }
+                .onChanged { value in
+                    guard !settling, dragOffset != .zero || dockManager.beginDockDrag() else { return }
+                    dragOffset = value.translation
+                }
+                .onEnded { value in
+                    guard !settling, dragOffset != .zero else { return }
+                    settling = true
+                    let target = dockManager.finishDockDrag(value.translation)
+                    let duration = MultitaskDockManager.Constants.longAnimationDuration
+                    withAnimation(.spring(response: duration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping)) {
+                        dragOffset = target
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+                        dockManager.commitDockDrag(target)
+                        dragOffset = .zero
+                        settling = false
+                    }
+                }
+        )
+        .onChange(of: dragging) { moving in
+            guard !moving else { return }
+            DispatchQueue.main.async {
+                guard !dragging, !settling else { return }
+                dockManager.cancelDockDrag()
+                dragOffset = .zero
+            }
+        }
         .accessibilityHidden(dockManager.isDockHidden)
         .animation(.spring(response: MultitaskDockManager.Constants.standardAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.isCollapsed)
         .animation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping), value: dockManager.dockWidth)
@@ -947,48 +963,16 @@ private struct DockReturnButton: View {
 
 @available(iOS 16.0, *)
 private struct DockDragHandle: ViewModifier {
-    @EnvironmentObject private var dockManager: MultitaskDockManager
     let label: String
     let action: () -> Void
 
     func body(content: Content) -> some View {
         content
-            .overlay(DockHandleGestures(dockManager: dockManager, tap: action))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
             .accessibilityRepresentation {
                 Button(action: action) { Text(label) }
             }
-    }
-}
-
-@available(iOS 16.0, *)
-private struct DockHandleGestures: UIViewRepresentable {
-    let dockManager: MultitaskDockManager
-    let tap: () -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
-        tap.require(toFail: pan)
-        view.addGestureRecognizer(pan)
-        view.addGestureRecognizer(tap)
-        return view
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {
-        context.coordinator.handle = self
-    }
-
-    final class Coordinator: NSObject {
-        var handle: DockHandleGestures
-
-        init(_ handle: DockHandleGestures) { self.handle = handle }
-
-        @objc func pan(_ gesture: UIPanGestureRecognizer) { handle.dockManager.handleDrag(gesture) }
-
-        @objc func tapped() { handle.tap() }
     }
 }
 
