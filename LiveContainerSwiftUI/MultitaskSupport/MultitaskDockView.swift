@@ -128,7 +128,7 @@ class AppInfoProvider {
 
 // MARK: - MultitaskDockView Manager
 @available(iOS 16.0, *)
-@objc public class MultitaskDockManager: NSObject, ObservableObject {
+@objc public class MultitaskDockManager: NSObject, ObservableObject, UIGestureRecognizerDelegate {
     @objc public static let shared = MultitaskDockManager()
     
     @Published private(set) var activeAppUUID: String?
@@ -364,6 +364,7 @@ class AppInfoProvider {
         if activeAppUUID != foreground {
             activeAppUUID = foreground
         }
+        updateGuestDockReveal()
     }
 
     @objc private func restoreDockAfterActivation(_ notification: Notification) {
@@ -828,8 +829,37 @@ class AppInfoProvider {
         }
     }
     
+    private lazy var guestDockReveal: UILongPressGestureRecognizer = {
+        let gesture = UILongPressGestureRecognizer(target: self, action: #selector(revealDockWithTwoFingers(_:)))
+        gesture.numberOfTouchesRequired = 2
+        gesture.minimumPressDuration = 0.55
+        gesture.cancelsTouchesInView = false
+        gesture.delegate = self
+        return gesture
+    }()
+
+    private func updateGuestDockReveal() {
+        let host = isVisible && isDockHidden && activeAppUUID != nil ? windowHostingView.window : nil
+        guard guestDockReveal.view !== host else { return }
+        guestDockReveal.view?.removeGestureRecognizer(guestDockReveal)
+        host?.addGestureRecognizer(guestDockReveal)
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === guestDockReveal
+    }
+
+    @objc private func revealDockWithTwoFingers(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began, isDockHidden, isVisible, !windowHostingView.isHidden,
+              activeAppUUID != nil else { return }
+        logState("Guest two-finger reveal")
+        showDockFromHidden()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
     // Add edge gesture recognition areas when dock is hidden
     private func setupEdgeGestureRecognizers() {
+        updateGuestDockReveal()
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let keyWindow = windowScene.windows.first else { return }
 
