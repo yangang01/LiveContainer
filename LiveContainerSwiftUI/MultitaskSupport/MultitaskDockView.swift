@@ -169,7 +169,6 @@ class AppInfoProvider {
 
     @objc public var windowHostingView = VirtualWindowsHostView()
     private var dockEdgeGestures: [UIScreenEdgePanGestureRecognizer] = []
-    private var idleTuck: DispatchWorkItem?
     private var revealWindow: DockRevealWindow?
     internal var hostingController: UIHostingController<AnyView>?
 
@@ -345,7 +344,10 @@ class AppInfoProvider {
                       controller.appSceneVC?.isAppRunning == true else { return nil }
                 return self.apps.first { $0.view === view }?.appUUID
             }.first
-        if activeAppUUID != foreground { activeAppUUID = foreground }
+        if activeAppUUID != foreground {
+            activeAppUUID = foreground
+            if isVisible && isDockHidden { updateDockFrame(animated: false) }
+        }
     }
 
     @objc private func restoreDockAfterActivation(_ notification: Notification) {
@@ -409,26 +411,6 @@ class AppInfoProvider {
         hostingController.view.isUserInteractionEnabled = !isDockHidden
         applyNewFrame(frame, for: hostingController, animated: animated)
         updateRevealHandle(in: window, frame: frame, onRight: onRight)
-        scheduleIdleTuck()
-    }
-
-    private func scheduleIdleTuck() {
-        idleTuck?.cancel()
-        idleTuck = nil
-        guard isVisible, isCollapsed, !isDockHidden, !apps.isEmpty else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.isVisible, self.isCollapsed, !self.isDockHidden, self.dragStart == nil,
-                  !UIAccessibility.isVoiceOverRunning, !UIAccessibility.isSwitchControlRunning,
-                  let dock = self.hostingController?.viewIfLoaded, let window = dock.window,
-                  window.windowScene?.activationState == .foregroundActive else { return }
-            let origin = CGPoint(x: dock.frame.midX, y: dock.frame.midY)
-            self.setDockHidden(true)
-            self.applyDockPosition(onRight: self.isDockOnRight, in: window, animated: false)
-            self.revealWindow?.animateTuck(from: origin, in: window, onRight: self.isDockOnRight)
-            self.setupEdgeGestureRecognizers()
-        }
-        idleTuck = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
     }
 
     func tapFeedback() {
@@ -436,7 +418,7 @@ class AppInfoProvider {
     }
 
     private func updateRevealHandle(in window: UIWindow, frame: CGRect, onRight: Bool) {
-        guard isVisible, isDockHidden, !apps.isEmpty, let scene = window.windowScene else {
+        guard isVisible, isDockHidden, activeAppUUID != nil, !apps.isEmpty, let scene = window.windowScene else {
             revealWindow?.isHidden = true
             return
         }
@@ -619,7 +601,7 @@ class AppInfoProvider {
             if revealing {
                 self.dragStart = nil
                 self.setDockHidden(false)
-                self.isCollapsed = false
+                if revealSource != "edge swipe" { self.isCollapsed = false }
             }
             self.syncActiveApp()
             let dockView = hostingController.view!
@@ -789,7 +771,6 @@ class AppInfoProvider {
         // The handle moves with the Dock, so measure translation in its window.
         let translation = gesture.translation(in: window)
         if gesture.state == .began {
-            idleTuck?.cancel()
             let frame = dock.layer.presentation()?.frame ?? dock.frame
             dragStart = (frame, dock.frame.midX >= window.bounds.midX)
             dock.layer.removeAllAnimations()
@@ -882,14 +863,17 @@ class AppInfoProvider {
     }
 
     @objc public func toggleDockCollapse() {
-        tapFeedback()
+        if isCollapsed {
+            tapFeedback()
+        } else {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.65)
+        }
         isCollapsed.toggle()
         updateDockFrame()
     }
 
     // Toggle dock hide/show state
     private func setDockHidden(_ hidden: Bool) {
-        if hidden { isCollapsed = true }
         isDockHidden = hidden
     }
 
@@ -919,19 +903,14 @@ class AppInfoProvider {
         dockEdgeGestures.forEach { $0.view?.removeGestureRecognizer($0) }
         dockEdgeGestures.removeAll()
         if isVisible, isDockHidden, isDockEnabled(), let keyWindow {
-            let edgeGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
-            edgeGesture.edges = isDockOnRight ? .right : .left
-            edgeGesture.cancelsTouchesInView = false
-            edgeGesture.delegate = self
-            keyWindow.addGestureRecognizer(edgeGesture)
-            dockEdgeGestures = [edgeGesture]
+            for edge: UIRectEdge in [.left, .right] {
+                let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgeSwipe(_:)))
+                gesture.edges = edge
+                gesture.cancelsTouchesInView = false
+                keyWindow.addGestureRecognizer(gesture)
+                dockEdgeGestures.append(gesture)
+            }
         }
-    }
-
-    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let host = gestureRecognizer.view, let dock = hostingController?.viewIfLoaded,
-              dock.superview === host, isVisible, isDockHidden else { return false }
-        return dock.frame.contains(touch.location(in: host))
     }
 
     @objc private func handleEdgeSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
