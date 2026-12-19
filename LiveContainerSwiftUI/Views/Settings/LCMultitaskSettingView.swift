@@ -15,8 +15,11 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     @AppStorage("LCAutoHideDockAfterSwitch", store: LCUtils.appGroupUserDefault) var autoHideDockAfterSwitch: Bool = false
+    @AppStorage("LCAutoTuckInLandscape", store: LCUtils.appGroupUserDefault) var autoTuckInLandscape: Bool = false
     @AppStorage("LCAutoHideDockMode", store: LCUtils.appGroupUserDefault) var autoHideDockMode: String = "tuck"
     @AppStorage("LCAutoHideDockDelay", store: LCUtils.appGroupUserDefault) var autoHideDockDelay: Double = 0
+    @AppStorage("LCDockHapticLevel", store: LCUtils.appGroupUserDefault) var dockHapticLevel: String = "light"
+    @AppStorage("LCDockSortOrder", store: LCUtils.appGroupUserDefault) var dockSortOrder: String = "launch"
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
     var body: some View {
@@ -53,6 +56,10 @@ struct LCMultitaskSettingView: View {
                     }
 
                 }
+            } footer: {
+                if multitaskMode == .virtualWindow {
+                    Text("lc.settings.multitaskBehaviorFooter".loc)
+                }
             }
             
             Section {
@@ -74,6 +81,25 @@ struct LCMultitaskSettingView: View {
 
                 Toggle(isOn: $hideCollapsedDock) {
                     Text("lc.settings.hideCollapsedDock".loc)
+                }
+
+                Toggle(isOn: $autoTuckInLandscape) {
+                    Text("lc.settings.autoTuckInLandscape".loc)
+                }
+
+                Picker(selection: $dockSortOrder) {
+                    Text("lc.settings.dockSortOrder.launch".loc).tag("launch")
+                    Text("lc.settings.dockSortOrder.mru".loc).tag("mru")
+                } label: {
+                    Text("lc.settings.dockSortOrder".loc)
+                }
+
+                Picker(selection: $dockHapticLevel) {
+                    Text("lc.settings.dockHapticLevel.off".loc).tag("off")
+                    Text("lc.settings.dockHapticLevel.light".loc).tag("light")
+                    Text("lc.settings.dockHapticLevel.medium".loc).tag("medium")
+                } label: {
+                    Text("lc.settings.dockHapticLevel".loc)
                 }
 
                 Toggle(isOn: $autoHideDockAfterSwitch) {
@@ -104,6 +130,8 @@ struct LCMultitaskSettingView: View {
                     }
                     .padding(.vertical, 4)
                 }
+            } footer: {
+                Text("lc.settings.dockBehaviorFooter".loc)
             }
         }
         .navigationTitle("lc.appBanner.multitask".loc)

@@ -18,8 +18,18 @@ public final class DownloadHelper : ObservableObject {
     private var continuation: CheckedContinuation<Void, Error>?
 
     @MainActor
-    func download(url: URL, to: URL) async throws {
-        guard activeRequest == nil else { throw URLError(.resourceUnavailable) }
+    func download(url: URL, to: URL, replaceActive: Bool = false) async throws {
+        if activeRequest != nil {
+            if replaceActive {
+                cancel()
+            } else {
+                throw NSError(
+                    domain: "com.livecontainer.download",
+                    code: -1,
+                    userInfo: [NSLocalizedDescriptionKey: "lc.download.alreadyInProgress".loc]
+                )
+            }
+        }
         let id = UUID()
         activeRequest = id
         cancelled = false

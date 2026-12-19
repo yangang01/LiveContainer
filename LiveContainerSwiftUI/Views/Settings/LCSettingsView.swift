@@ -55,6 +55,7 @@ struct LCSettingsView: View {
     @AppStorage("LCDefaultOverwriteInstall", store: LCUtils.appGroupUserDefault) var defaultOverwriteInstall = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
+    @State private var didCopyDiagnosticSummary = false
     private var floatingReturnAvailability = LCFloatingReturnAvailability()
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
@@ -267,15 +268,38 @@ struct LCSettingsView: View {
                             openGitHub2()
                         }
                     }
-                    Button("lc.settings.copyDiagnosticSummary".loc) {
+                    Button {
+                        let defaults = LCUtils.appGroupUserDefault
                         let revision = Bundle.main.object(forInfoDictionaryKey: "LCBuildRevision") as? String ?? "local"
-                        let mode = LCUtils.appGroupUserDefault.integer(forKey: "LCMultitaskMode") == 1 ? "native" : "virtual"
+                        let mode = defaults.integer(forKey: "LCMultitaskMode") == 1 ? "native" : "virtual"
+                        let autoHide = defaults.bool(forKey: "LCAutoHideDockAfterSwitch")
+                        let autoHideMode = defaults.string(forKey: "LCAutoHideDockMode") ?? "tuck"
+                        let autoHideDelay = Int(defaults.double(forKey: "LCAutoHideDockDelay"))
+                        let runningTasks = MultitaskDockManager.shared.apps.count
+                        let returnStatus = floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
                         UIPasteboard.general.string = [
                             LCUtils.getVersionInfo() ?? "LiveContainer",
                             "Commit: \(revision)",
                             "OS: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
-                            "Window mode (configured): \(mode)"
+                            "Window mode (configured): \(mode)",
+                            "Running tasks: \(runningTasks)",
+                            "Dock auto-hide: \(autoHide ? "\(autoHideMode) (\(autoHideDelay)s)" : "off")",
+                            "Floating return: \(returnStatus)"
                         ].joined(separator: "\n")
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        didCopyDiagnosticSummary = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            didCopyDiagnosticSummary = false
+                        }
+                    } label: {
+                        HStack {
+                            Text(didCopyDiagnosticSummary ? "lc.settings.diagnosticSummaryCopied".loc : "lc.settings.copyDiagnosticSummary".loc)
+                            if didCopyDiagnosticSummary {
+                                Spacer()
+                                Image(systemName: "checkmark")
+                                    .foregroundColor(.green)
+                            }
+                        }
                     }
                 } header: {
                     Text("lc.settings.about".loc)

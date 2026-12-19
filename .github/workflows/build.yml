@@ -98,6 +98,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           pattern: '*.ipa'
@@ -107,8 +108,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
+          flags=()
+          if [[ "$tag" =~ -(pre|alpha|beta|rc) ]]; then
+            flags+=(--prerelease)
+          fi
+          if [ -f "RELEASE_NOTES_${tag}.md" ]; then
+            flags+=(--notes-file "RELEASE_NOTES_${tag}.md")
+          else
+            flags+=(--generate-notes)
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" LiveContainer.ipa "LiveContainer+SideStore.ipa" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" LiveContainer.ipa "LiveContainer+SideStore.ipa" --title "LiveContainer ${tag#v}" --generate-notes --repo "$GITHUB_REPOSITORY"
+            gh release create "$tag" LiveContainer.ipa "LiveContainer+SideStore.ipa" --title "LiveContainer ${tag#v}" "${flags[@]}" --repo "$GITHUB_REPOSITORY"
           fi

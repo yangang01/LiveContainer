@@ -274,11 +274,7 @@ struct LCContainerView : View {
     }
 
     func removeContainer() async {
-        if let usingLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
-            errorInfo = "lc.container.inUseBy %@".localizeWithFormat(usingLC)
-            errorShow = true
-            return
-        }
+        guard containerAvailable() else { return }
         guard let ans = await removeContainerAlert.open(), ans, containerAvailable() else {
             return
         }
@@ -296,22 +292,14 @@ struct LCContainerView : View {
     }
     
     func unbindContainer() {
-        if let usingLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
-            errorInfo = "lc.container.inUseBy %@".localizeWithFormat(usingLC)
-            errorShow = true
-            return
-        }
+        guard containerAvailable() else { return }
         
         dismiss()
         delegate.unbindContainer(container: container)
     }
     
     func cleanUpKeychain() async {
-        if let usingLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
-            errorInfo = "lc.container.inUseBy %@".localizeWithFormat(usingLC)
-            errorShow = true
-            return
-        }
+        guard containerAvailable() else { return }
         guard let ans = await removeKeychainAlert.open(), ans, containerAvailable() else {
             return
         }
@@ -320,11 +308,7 @@ struct LCContainerView : View {
     }
     
     func deleteData() async {
-        if let usingLC = LCSharedUtils.getContainerUsingLCScheme(withFolderName: container.folderName) {
-            errorInfo = "lc.container.inUseBy %@".localizeWithFormat(usingLC)
-            errorShow = true
-            return
-        }
+        guard containerAvailable() else { return }
         guard let ans = await deleteDataAlert.open(), ans, containerAvailable() else {
             return
         }
