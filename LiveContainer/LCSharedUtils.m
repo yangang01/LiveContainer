@@ -10,8 +10,19 @@ extern NSBundle *lcMainBundle;
 
 NSString* FBSOpenApplicationOptionKeyActivateAsClassic = @"__ActivateAsClassic";
 NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
+static BOOL LCFloatingMenuAllowedOnHostTab = YES;
 
 @implementation LCSharedUtils
+
++ (void)setFloatingMenuAllowedOnHostTab:(BOOL)allowed {
+    if (LCFloatingMenuAllowedOnHostTab == allowed) return;
+    LCFloatingMenuAllowedOnHostTab = allowed;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"LCFloatingMenuHostTabChanged" object:nil];
+}
+
++ (BOOL)floatingMenuAllowedOnHostTab {
+    return LCFloatingMenuAllowedOnHostTab;
+}
 
 + (NSString*) teamIdentifier {
     static NSString* ans = nil;

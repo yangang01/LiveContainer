@@ -21,6 +21,10 @@ struct LCTabView: View {
     @AppStorage(LCTabBarSettings.minimizeOnScrollStorageKey) private var tabBarMinimizeOnScroll = false
 
     let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
+
+    private func updateFloatingMenuVisibility() {
+        LCSharedUtils.setFloatingMenuAllowedOnHostTab(sharedModel.selectedTab == .apps)
+    }
     
     var body: some View {
         TabView(selection: $sharedModel.selectedTab) {
@@ -50,8 +54,13 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
+        .onAppear {
+            updateFloatingMenuVisibility()
+        }
+        .onChange(of: sharedModel.selectedTab) { _ in
+            updateFloatingMenuVisibility()
+        }
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)
-        .overlay { LCFloatingReturnHostOverlay() }
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {

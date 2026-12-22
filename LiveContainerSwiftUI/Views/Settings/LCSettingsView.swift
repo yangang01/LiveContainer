@@ -56,8 +56,6 @@ struct LCSettingsView: View {
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
     @State private var didCopyDiagnosticSummary = false
-    private var floatingReturnAvailability = LCFloatingReturnAvailability()
-    @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
     @AppStorage(LCIconAppearanceMode.legacyStorageKey, store: LCUtils.appGroupUserDefault) var legacyDarkModeIcon = false
     @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) var homeBackgroundLightFile: String = ""
@@ -138,13 +136,15 @@ struct LCSettingsView: View {
                             Text("lc.settings.tabBarMinimize".loc)
                         }
                     }
-                    NavigationLink {
-                        LCFloatingReturnSettingsView()
-                    } label: {
-                        categoryRow(
-                            title: "lc.floatingReturn.title".loc,
-                            summary: floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
-                        )
+                    if #available(iOS 16.0, *) {
+                        NavigationLink {
+                            LCFloatingMenuSettingsView()
+                        } label: {
+                            categoryRow(
+                                title: "微珠与多任务",
+                                summary: LCFloatingMenuMultitaskingEnabled() ? "多任务" : "单任务返回"
+                            )
+                        }
                     }
 
                 } header: {
@@ -281,7 +281,12 @@ struct LCSettingsView: View {
                         } else {
                             runningTasks = 0
                         }
-                        let returnStatus = floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
+                        let returnStatus: String
+                        if #available(iOS 16.0, *) {
+                            returnStatus = LCFloatingMenuMultitaskingEnabled() ? "microbead-multitask" : "microbead-return"
+                        } else {
+                            returnStatus = "unavailable"
+                        }
                         UIPasteboard.general.string = [
                             LCUtils.getVersionInfo() ?? "LiveContainer",
                             "Commit: \(revision)",

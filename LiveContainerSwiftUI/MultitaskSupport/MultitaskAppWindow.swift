@@ -130,6 +130,7 @@ struct MultitaskAppWindow: View {
     @Environment(\.openWindow) var openWindow
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
+    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     init(id: String) {
         guard let appInfo = MultitaskWindowManager.appDict[id] else {
             return
@@ -138,16 +139,6 @@ struct MultitaskAppWindow: View {
     }
     
     var body: some View {
-        windowContent
-            .onReceive(NotificationCenter.default.publisher(for: .endMultitaskSession)) { _ in
-                if let appInfo {
-                    MultitaskWindowManager.appDict.removeValue(forKey: appInfo.dataUUID)
-                    requestSceneDestruction(isManual: true)
-                }
-            }
-    }
-
-    @ViewBuilder private var windowContent: some View {
         let isVirtualWindowMode = multitaskMode == .virtualWindow
         if show, let appInfo {
             GeometryReader { geometry in
@@ -168,6 +159,12 @@ struct MultitaskAppWindow: View {
             }
             .ignoresSafeArea(.all, edges: .all)
             .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
+            .onReceive(pub) { out in
+                if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
+                    show = false
+                }
+            }
+            
         } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
             Color.clear
                 .ignoresSafeArea(.all, edges: .all)
@@ -187,19 +184,6 @@ struct MultitaskAppWindow: View {
             VStack {
                 Text("lc.multitaskAppWindow.appTerminated".loc)
                     .font(.largeTitle)
-                if let appInfo {
-                    Text(appInfo.displayName)
-                    Button("lc.multitask.reopen".loc) {
-                        errorMessage = nil
-                        show = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("lc.multitask.returnToContainer".loc) {
-                        DataManager.shared.model.selectedTab = .apps
-                        openWindow(id: "Main")
-                        requestSceneDestruction(isManual: true)
-                    }
-                }
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.system(.body, design: .monospaced))
@@ -285,20 +269,6 @@ class MultitaskRelaunchManager: NSObject {
         pendingLock.unlock()
     }
     
-    @objc(reopenBundle:container:presenter:)
-    static func reopen(bundle: String, container: String, presenter: UIViewController?) {
-        Task { @MainActor in
-            do {
-                guard let app = lookupAppModel(bundleId: bundle) else { throw CocoaError(.fileNoSuchFile) }
-                try await app.runApp(multitask: true, containerFolderName: container)
-            } catch {
-                let alert = UIAlertController(title: "lc.common.error".loc, message: error.localizedDescription, preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "lc.common.ok".loc, style: .default))
-                presenter?.present(alert, animated: true)
-            }
-        }
-    }
-
     private static func relaunchApp(bundleId: String, dataUUID: String) async {
         guard let appModel = await MainActor.run(body: { lookupAppModel(bundleId: bundleId) }),
               appModel.appInfo.lastLaunched.distance(to: .now) > 2
