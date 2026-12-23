@@ -90,10 +90,34 @@
         [_window.rootViewController.view addSubview:layer];
         _modules[identifier]=layer;
     }
+    [self updateContentWindowOrder];
     // Mount the module before displaying. Never make the overlay the key window.
     if(created) _window.hidden=NO;
     return layer;
 }
+- (BOOL)updateContentWindowOrder {
+    if (!_window) return NO;
+    UIWindowLevel level = UIWindowLevelNormal + 75;
+    for (UIWindow *candidate in _window.windowScene.windows) {
+        if (candidate == _window || candidate.hidden || candidate.alpha <= 0.01 ||
+            !candidate.rootViewController || !isfinite(candidate.windowLevel) ||
+            candidate.windowLevel < level) continue;
+
+        // The task overview owns its own controls. System keyboard and
+        // presentation windows must also retain their system stacking order.
+        if ([candidate.accessibilityIdentifier hasPrefix:@"orbit."]) continue;
+        Class windowClass = candidate.class;
+        if (windowClass != UIWindow.class) {
+            NSString *path = [NSBundle bundleForClass:windowClass].bundlePath;
+            if ([path hasPrefix:@"/System/Library/"]) continue;
+        }
+        level = MAX(level, candidate.windowLevel + 1);
+    }
+    UIWindowLevel previousLevel = _window.windowLevel;
+    if (previousLevel != level) _window.windowLevel = level;
+    return level > previousLevel;
+}
+
 - (void)updateFrame {
     if(!_window) return;
     CGRect frame=_window.windowScene.coordinateSpace.bounds;

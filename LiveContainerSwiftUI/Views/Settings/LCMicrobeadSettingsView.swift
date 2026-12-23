@@ -7,7 +7,7 @@ extension Notification.Name {
 @available(iOS 16.0, *)
 struct LCMicrobeadSettingsView: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
-    var bottomBarInset: CGFloat
+    var containerInsets: EdgeInsets
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var close: () -> Void = {}
@@ -61,10 +61,13 @@ struct LCMicrobeadSettingsView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UINavigationController, context: Context) {
-        let systemBottomInset = controller.view.safeAreaInsets.bottom - controller.additionalSafeAreaInsets.bottom
-        let bottomInset = max(0, bottomBarInset - systemBottomInset)
-        if controller.additionalSafeAreaInsets.bottom != bottomInset {
-            controller.additionalSafeAreaInsets.bottom = bottomInset
+        let current = controller.additionalSafeAreaInsets
+        let inherited = controller.view.safeAreaInsets
+        var insets = current
+        insets.top = max(0, containerInsets.top - (inherited.top - current.top))
+        insets.bottom = max(0, containerInsets.bottom - (inherited.bottom - current.bottom))
+        if current != insets {
+            controller.additionalSafeAreaInsets = insets
         }
         let presentation = $isPresented
         context.coordinator.close = { presentation.wrappedValue = false }

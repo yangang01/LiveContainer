@@ -8,5 +8,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)unmountModule:(NSString *)identifier;
 - (void)setModule:(NSString *)identifier visible:(BOOL)visible;
 - (void)updateFrame;
+- (BOOL)updateContentWindowOrder;
 @end
 NS_ASSUME_NONNULL_END

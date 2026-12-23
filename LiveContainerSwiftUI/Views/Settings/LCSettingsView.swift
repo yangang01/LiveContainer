@@ -191,9 +191,9 @@ struct LCSettingsView: View {
                             GeometryReader { geometry in
                                 LCMicrobeadSettingsView(
                                     isPresented: $showMicrobeadSettings,
-                                    bottomBarInset: geometry.safeAreaInsets.bottom
+                                    containerInsets: geometry.safeAreaInsets
                                 )
-                                .ignoresSafeArea(.container, edges: .bottom)
+                                .ignoresSafeArea(.container, edges: [.top, .bottom])
                             }
                             .background {
                                 Color(uiColor: .systemGroupedBackground)

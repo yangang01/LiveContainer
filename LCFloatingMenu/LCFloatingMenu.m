@@ -177,6 +177,10 @@ static NSString *FMGuestPresentation(void) {
     if ([LCOrbitMultitask activeWindow]) return @"multitask-guest";
     return nil;
 }
+static NSString *FMVisibilityMode(void) {
+    return FMGuestPresentation() ?: (FMHostUI() ? @"lc-host" : nil);
+}
+static const CGFloat FMVisibleOrbAlpha = .65;
 
 static NSString *GuestID(void) { return [LCOrbitHost guestIdentifier]; }
 static NSString *FMAppKey(NSDictionary *app) { return app[@"identity"] ?: app[@"path"] ?: @""; }
@@ -1613,6 +1617,8 @@ static void FMInstallOrientationHooks(void) {
 static void FMApplyNavigationTheme(UINavigationController *navigation) {
     navigation.navigationBar.prefersLargeTitles = NO;
     navigation.navigationBar.tintColor = UIColor.systemBlueColor;
+    // The system owns the scroll-edge treatment on iOS 26 and later.
+    if (@available(iOS 26.0, *)) return;
     UINavigationBarAppearance *standard = [UINavigationBarAppearance new];
     [standard configureWithDefaultBackground];
     standard.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
@@ -2063,7 +2069,7 @@ static void FMPopItems(NSArray<NSDictionary *> *items,NSArray<UIView *> *divider
 + (instancetype)shared;
 - (void)installIfPossible;
 - (void)installIfPossibleInScene:(nullable UIWindowScene *)scene;
-- (NSString *)ensureGuestOrbVisible;
+- (NSString *)ensureOrbVisible;
 - (void)checkOrbUpdateIfNeeded;
 - (void)syncAutomaticUpdateTimer;
 - (void)applyOrbUpdateIndicator;
@@ -2686,7 +2692,7 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
         FloatPref(@"idleAlpha",.72);
     self.orbNormalAlpha=Clamp(alpha,.25,1);
     self.orbFaded=NO;
-    CGFloat visibleAlpha = FMGuestPresentation() ? MAX(.65, self.orbNormalAlpha) : self.orbNormalAlpha;
+    CGFloat visibleAlpha = FMGuestPresentation() ? MAX(FMVisibleOrbAlpha, self.orbNormalAlpha) : self.orbNormalAlpha;
     button.alpha=self.isOpen?0:(redPulse?1:visibleAlpha);
     button.userInteractionEnabled=!self.isOpen;
     button.accessibilityElementsHidden=self.isOpen;
@@ -2759,16 +2765,24 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     } @finally { FMEndPreferenceSnapshot(); }
 }
 
-- (NSString *)ensureGuestOrbVisible {
+- (NSString *)ensureOrbVisible {
     if (self.settingsNavigation || self.settingsWindow) return @"settings-open";
-    if (_isPanning || _morphActive) return @"transition";
     if (!self.window) return [self foregroundScene] ? @"overlay-unmounted" : @"waiting-for-scene";
     if (self.window.windowScene.activationState != UISceneActivationStateForegroundActive)
         return @"waiting-for-scene";
     if (self.overlayView.window != self.window) return @"overlay-detached";
     if (![LCOrbitMultitask shouldShowFloatingMenu]) return @"module-hidden";
 
-    [self cancelOrbFade];
+    NSString *mode = FMVisibilityMode() ?: @"unknown";
+    if ([self.orbitContext.overlays updateContentWindowOrder]) {
+        [LCOrbitLog appendEvent:@"microbead-recovered"
+            details:@{@"mode":mode, @"reason":@"raised-above-content-window",
+                      @"windowLevel":@(self.window.windowLevel)} kind:@"runtime"];
+    }
+    if (_isPanning || _morphActive) return @"transition";
+
+    BOOL guest = ![mode isEqualToString:@"lc-host"];
+    if (guest) [self cancelOrbFade];
     NSString *reason = nil;
     if (self.window.hidden || self.overlayView.hidden) {
         self.window.hidden = NO;
@@ -2777,7 +2791,7 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     }
     if (self.isOpen && self.panel.window == self.window && !self.panel.hidden) {
         if (reason) [LCOrbitLog appendEvent:@"microbead-recovered"
-            details:@{@"mode":FMGuestPresentation() ?: @"unknown", @"reason":reason} kind:@"runtime"];
+            details:@{@"mode":mode, @"reason":reason} kind:@"runtime"];
         return @"menu-open";
     }
     BOOL buttonMissing = self.orb.superview != self.overlayView || self.orb.hidden ||
@@ -2791,16 +2805,17 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
         CGRectIsEmpty(CGRectIntersection(self.orb.frame, self.overlayView.bounds)))
         return @"button-unavailable";
 
-    self.orbFaded = NO;
-    if (self.orb.alpha < .65 || !self.orb.userInteractionEnabled) {
+    CGFloat minimumAlpha = guest ? FMVisibleOrbAlpha : 0.02;
+    if (self.orb.alpha < minimumAlpha || !self.orb.userInteractionEnabled) {
+        self.orbFaded = NO;
         [self.orb.layer removeAllAnimations];
-        self.orb.alpha = MAX(.65, self.orbNormalAlpha);
+        self.orb.alpha = MAX(FMVisibleOrbAlpha, self.orbNormalAlpha);
         self.orb.userInteractionEnabled = YES;
         self.orb.accessibilityElementsHidden = NO;
         reason = reason ?: @"button-faded-or-disabled";
     }
     if (reason) [LCOrbitLog appendEvent:@"microbead-recovered"
-        details:@{@"mode":FMGuestPresentation() ?: @"unknown", @"reason":reason} kind:@"runtime"];
+        details:@{@"mode":mode, @"reason":reason} kind:@"runtime"];
     return @"visible";
 }
 
@@ -5182,7 +5197,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
         [self perAppPage:s];
     } else {
         [self section:@"分开查看日志" sub:nil in:s];
-        [self note:@"微珠运行日志记录经典 Guest 或多任务 Guest 的浮层挂载、可见状态和自动恢复原因。" in:s];
+        [self note:@"微珠运行日志记录宿主首页、经典 Guest 和多任务 Guest 的浮层挂载、可见状态与自动恢复原因。" in:s];
         [self addRow:[self rowForTitle:@"微珠运行日志" icon:@"doc.text.magnifyingglass" height:54 action:@selector(openMenuLogs)] height:54 to:s];
         [self addRow:[self rowForTitle:@"Tweak 加载日志" icon:@"externaldrive.badge.checkmark" height:54 action:@selector(openTweakLogs)] height:54 to:s];
         UILabel *hint=[self label:@"两类日志分别查看、刷新、导出和清空。Tweak 日志为已加载状态审计，无法回溯插件启动前的系统 NSLog。" size:12 weight:UIFontWeightRegular];
@@ -8450,7 +8465,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     [self add:[self switchRow:@"停手后自动淡化" key:@"idleFade" defaultValue:YES] to:rows group:group when:FMDockWhenAlways];
     [self addSlider:FMDockOption(@"fadeDelay",nil) to:rows group:group when:FMDockWhenFade];
     [self addSlider:FMDockOption(@"fadedOpacity",nil) to:rows group:group when:FMDockWhenFade];
-    [self addNote:@"停手一阵后，收起的微珠会慢慢淡到很淡，不挡视线；手一碰就亮回来。" to:rows group:group];
+    [self addNote:@"宿主页面停手后，微珠会淡化但仍可辨认；Guest 前台保持清晰。" to:rows group:group];
 }
 - (void)addTrayRows:(UIStackView *)rows {
     FMDockGroup group=FMDockGroupTray;
@@ -8655,22 +8670,22 @@ static UIView *FMDockCard(UIStackView *rows) {
 @property(nonatomic,strong) id configurationObserver;
 @property(nonatomic,strong) id configurationFailureObserver;
 @property(nonatomic,strong) NSTimer *mountRetryTimer;
-@property(nonatomic,strong) NSTimer *guestVisibilityTimer;
-@property(nonatomic,copy) NSString *lastGuestVisibility;
+@property(nonatomic,strong) NSTimer *visibilityTimer;
+@property(nonatomic,copy) NSString *lastVisibility;
 @property(nonatomic,weak) UIWindowScene *mountRetryScene;
 @property(nonatomic,assign) NSUInteger mountRetriesRemaining;
 @end
 @implementation LCFloatingMenuModule
-- (void)stopGuestVisibilityChecks {
-    [self.guestVisibilityTimer invalidate];
-    self.guestVisibilityTimer = nil;
-    self.lastGuestVisibility = nil;
+- (void)stopVisibilityChecks {
+    [self.visibilityTimer invalidate];
+    self.visibilityTimer = nil;
+    self.lastVisibility = nil;
 }
 
-- (void)checkGuestVisibility {
-    NSString *mode = FMGuestPresentation();
+- (void)checkVisibility {
+    NSString *mode = FMVisibilityMode();
     if (!mode || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
-        [self stopGuestVisibilityChecks];
+        [self stopVisibilityChecks];
         return;
     }
 
@@ -8682,24 +8697,24 @@ static UIView *FMDockCard(UIStackView *rows) {
          manager.window.windowScene != target)) {
         [self mountOverlayInScene:target];
     }
-    NSString *state = [manager ensureGuestOrbVisible];
+    NSString *state = [manager ensureOrbVisible];
     if (![state isEqualToString:@"transition"]) {
         NSString *signature = [NSString stringWithFormat:@"%@:%@",mode,state];
-        if (![signature isEqualToString:self.lastGuestVisibility]) {
-            self.lastGuestVisibility = signature;
+        if (![signature isEqualToString:self.lastVisibility]) {
+            self.lastVisibility = signature;
             [LCOrbitLog appendEvent:@"microbead-visibility"
                 details:@{@"mode":mode, @"state":state} kind:@"runtime"];
         }
     }
 
-    if (self.guestVisibilityTimer) return;
+    if (self.visibilityTimer) return;
     __weak typeof(self) weakSelf = self;
-    self.guestVisibilityTimer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
+    self.visibilityTimer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
         typeof(self) owner = weakSelf;
-        if (owner) [owner checkGuestVisibility];
+        if (owner) [owner checkVisibility];
         else [timer invalidate];
     }];
-    [NSRunLoop.mainRunLoop addTimer:self.guestVisibilityTimer forMode:NSRunLoopCommonModes];
+    [NSRunLoop.mainRunLoop addTimer:self.visibilityTimer forMode:NSRunLoopCommonModes];
 }
 
 - (void)stopMountRetries {
@@ -8764,7 +8779,7 @@ static UIView *FMDockCard(UIStackView *rows) {
                 UIViewController *task = [LCOrbitMultitask activeWindow];
                 [weakSelf mountOverlayInScene:task.viewIfLoaded.window.windowScene];
                 [manager showMultitaskMenuExpanded:[note.userInfo[@"expanded"] boolValue]];
-                [weakSelf checkGuestVisibility];
+                [weakSelf checkVisibility];
             }];
         self.configurationObserver=[NSNotificationCenter.defaultCenter addObserverForName:LCOrbitMultitaskConfigurationChangedNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -8793,7 +8808,7 @@ static UIView *FMDockCard(UIStackView *rows) {
         [LCOrbitTweakAudit captureSnapshot];
     });
     [self mountOverlayInScene:nil];
-    [self checkGuestVisibility];
+    [self checkVisibility];
     if(hostUI) {
         [[FMManager shared] checkAutoLaunchLastAppIfNeeded];
     } else {
@@ -8807,7 +8822,7 @@ static UIView *FMDockCard(UIStackView *rows) {
        [event isEqualToString:UISceneWillDeactivateNotification]) {
         if (!scene || scene == manager.window.windowScene || scene == self.mountRetryScene) {
             [self stopMountRetries];
-            [self stopGuestVisibilityChecks];
+            [self stopVisibilityChecks];
             self.mountRetriesRemaining = 6;
         }
         UIApplication.sharedApplication.idleTimerDisabled=NO;
@@ -8846,12 +8861,12 @@ static UIView *FMDockCard(UIStackView *rows) {
     [self mountOverlayInScene:windowReady ? scene : nil];
     if (windowReady || [event isEqualToString:UIApplicationDidBecomeActiveNotification]) {
         [manager wakeOrb];
-        [self checkGuestVisibility];
+        [self checkVisibility];
     }
 }
 - (void)orbitWillStop {
     [self stopMountRetries];
-    [self stopGuestVisibilityChecks];
+    [self stopVisibilityChecks];
     if(self.configurationFailureObserver) {
         [NSNotificationCenter.defaultCenter removeObserver:self.configurationFailureObserver];
         self.configurationFailureObserver=nil;
