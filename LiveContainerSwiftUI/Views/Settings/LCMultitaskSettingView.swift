@@ -13,7 +13,6 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
-    @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     @AppStorage("LCAutoHideDockAfterSwitch", store: LCUtils.appGroupUserDefault) var autoHideDockAfterSwitch: Bool = false
     @AppStorage("LCAutoTuckInLandscape", store: LCUtils.appGroupUserDefault) var autoTuckInLandscape: Bool = false
     @AppStorage("LCAutoHideDockMode", store: LCUtils.appGroupUserDefault) var autoHideDockMode: String = "tuck"
@@ -79,9 +78,6 @@ struct LCMultitaskSettingView: View {
                 }
                 .padding(.vertical, 4)
 
-                Toggle(isOn: $hideCollapsedDock) {
-                    Text("lc.settings.hideCollapsedDock".loc)
-                }
 
                 Toggle(isOn: $autoTuckInLandscape) {
                     Text("lc.settings.autoTuckInLandscape".loc)
