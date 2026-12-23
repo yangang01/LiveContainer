@@ -428,7 +428,32 @@ static UIColor *FMAccentFor(BOOL dark) {
     return FMFromHex([HostDefaults() stringForKey:Pref(dark?@"accentDark":@"accentLight")],
                      dark?0x8AC9FF:0x245DAB);
 }
+// Settings use the host's system appearance. Keep the configurable palette
+// for the floating switcher and the live preview.
+static NSUInteger FMSettingsStyleDepth;
+static void FMEndSettingsStyle(NSUInteger *previousDepth) {
+    FMSettingsStyleDepth = *previousDepth;
+}
+#define FM_WITH_SETTINGS_STYLE \
+    NSUInteger previousSettingsStyleDepth __attribute__((cleanup(FMEndSettingsStyle))) = FMSettingsStyleDepth++
+
+static UIColor *FMSystemSettingsColor(FMColorRole role) {
+    switch (role) {
+        case FMColorAccent: return UIColor.systemBlueColor;
+        case FMColorText: return UIColor.labelColor;
+        case FMColorSecondary: return UIColor.secondaryLabelColor;
+        case FMColorBackground: return UIColor.systemGroupedBackgroundColor;
+        case FMColorSurface:
+        case FMColorRow: return UIColor.secondarySystemGroupedBackgroundColor;
+        case FMColorGlass:
+        case FMColorTool: return UIColor.tertiarySystemGroupedBackgroundColor;
+        case FMColorBorder: return UIColor.separatorColor;
+    }
+    return UIColor.secondarySystemGroupedBackgroundColor;
+}
+
 static UIColor *FMThemeColor(FMColorRole role) {
+    if (FMSettingsStyleDepth) return FMSystemSettingsColor(role);
     BOOL dark=FMMenuDark();
     if(BoolPref(@"easterEggIOSTheme", NO)) {
         switch(role) {
@@ -470,39 +495,6 @@ static UIColor *FMThemeColor(FMColorRole role) {
 static UIColor *FMAccent(void) { return FMThemeColor(FMColorAccent); }
 static UIColor *FMSwitchGreen(void) {
     return [UIColor colorWithRed:52/255.0 green:199/255.0 blue:89/255.0 alpha:1.0];
-}
-// Recolor existing settings controls without replacing an active UIColorWell.
-static NSArray<UIColor *> *FMSettingsPalette(void) {
-    NSMutableArray *colors=[NSMutableArray array];
-    for(NSUInteger role=FMColorAccent;role<=FMColorBorder;role++) [colors addObject:FMThemeColor(role)];
-    for(NSNumber *alpha in @[@.20,@.25,@.35,@.50]) [colors addObject:[FMAccent() colorWithAlphaComponent:alpha.doubleValue]];
-    return colors;
-}
-static UIColor *FMUpdatedSettingsColor(UIColor *color,NSArray *before,NSArray *after) {
-    if(!color) return nil;
-    NSUInteger index=[before indexOfObject:color];
-    return index==NSNotFound?color:after[index];
-}
-static void FMRefreshSettingsColors(UIView *view,NSArray *before,NSArray *after) {
-    if([view isKindOfClass:UIColorWell.class]) return;
-    view.backgroundColor=FMUpdatedSettingsColor(view.backgroundColor,before,after);
-    view.tintColor=FMUpdatedSettingsColor(view.tintColor,before,after);
-    if(view.layer.borderColor) view.layer.borderColor=FMUpdatedSettingsColor(
-        [UIColor colorWithCGColor:view.layer.borderColor],before,after).CGColor;
-    if([view isKindOfClass:UILabel.class]) {
-        UILabel *label=(UILabel *)view;
-        label.textColor=FMUpdatedSettingsColor(label.textColor,before,after);
-    }
-    if([view isKindOfClass:UIButton.class]) {
-        UIButton *button=(UIButton *)view;
-        for(NSNumber *state in @[@(UIControlStateNormal),@(UIControlStateSelected)]) {
-            UIColor *color=[button titleColorForState:state.unsignedIntegerValue];
-            if(color) [button setTitleColor:FMUpdatedSettingsColor(color,before,after) forState:state.unsignedIntegerValue];
-        }
-    }
-    if([view isKindOfClass:UISlider.class]) {view.tintColor=FMAccent();return;}
-    if([view isKindOfClass:UISwitch.class]) {((UISwitch *)view).onTintColor=FMSwitchGreen();return;}
-    for(UIView *child in view.subviews) FMRefreshSettingsColors(child,before,after);
 }
 static CGFloat FMOrbScale(void) {
     return Clamp(FloatPref(@"orbScale",Clamp(FloatPref(@"orbWidth",12)/12.,.70,1.90)),.70,1.90);
@@ -1621,28 +1613,16 @@ static void FMInstallOrientationHooks(void) {
     });
 }
 
-static void FMApplyNavigationTheme(UINavigationController *nav) {
-    if(!nav) return;
-    UINavigationBarAppearance *appearance=[UINavigationBarAppearance new];
-    [appearance configureWithOpaqueBackground];
-    BOOL iosTheme = BoolPref(@"easterEggIOSTheme", NO);
-    UIColor *navBg = iosTheme ? FMThemeColor(FMColorBackground) : [FMThemeColor(FMColorSurface) colorWithAlphaComponent:.96];
-    appearance.backgroundColor=navBg;
-    if(iosTheme) {
-        appearance.shadowColor=[UIColor clearColor];
-    }
-    appearance.titleTextAttributes=@{
-        NSForegroundColorAttributeName:FMThemeColor(FMColorText),
-        NSFontAttributeName:[UIFont systemFontOfSize:17 weight:UIFontWeightBold]
-    };
-    appearance.largeTitleTextAttributes=@{
-        NSForegroundColorAttributeName:FMThemeColor(FMColorText),
-        NSFontAttributeName:[UIFont systemFontOfSize:34 weight:UIFontWeightBold]
-    };
-    nav.navigationBar.standardAppearance=appearance;
-    nav.navigationBar.scrollEdgeAppearance=appearance;
-    nav.navigationBar.compactAppearance=appearance;
-    nav.navigationBar.tintColor=FMAccent();
+static void FMApplyNavigationTheme(UINavigationController *navigation) {
+    navigation.navigationBar.prefersLargeTitles = NO;
+    navigation.navigationBar.tintColor = UIColor.systemBlueColor;
+    UINavigationBarAppearance *standard = [UINavigationBarAppearance new];
+    [standard configureWithDefaultBackground];
+    UINavigationBarAppearance *scrollEdge = [UINavigationBarAppearance new];
+    [scrollEdge configureWithTransparentBackground];
+    navigation.navigationBar.standardAppearance = standard;
+    navigation.navigationBar.compactAppearance = standard;
+    navigation.navigationBar.scrollEdgeAppearance = scrollEdge;
 }
 static UIView *FMGlassContent(UIView *surface) {
     for(UIView *child in surface.subviews)
@@ -1772,12 +1752,8 @@ static UIImage *FMGuestIconSized(NSDictionary *app, CGFloat pixels) {
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
     if(!self.userInteractionEnabled) return;
-    if(highlighted) {
-        BOOL dark = FMMenuDark();
-        self.backgroundColor = dark ? [UIColor colorWithWhite:1.0 alpha:0.12] : [UIColor colorWithWhite:0.0 alpha:0.08];
-    } else {
-        self.backgroundColor = self.idleBackgroundColor ?: [UIColor clearColor];
-    }
+    self.backgroundColor = highlighted ? UIColor.tertiarySystemFillColor :
+        (self.idleBackgroundColor ?: UIColor.clearColor);
 }
 @end
 
@@ -1805,7 +1781,7 @@ static UIView *FMCreateGroupedCard(NSArray<UIView *> *rows, CGFloat indent) {
     ]];
 
     BOOL dark=FMMenuDark();
-    UIColor *sepColor=dark ? [UIColor colorWithWhite:1.0 alpha:0.12] : [UIColor colorWithWhite:0.0 alpha:0.09];
+    UIColor *sepColor=FMSettingsStyleDepth ? UIColor.separatorColor : (dark ? [UIColor colorWithWhite:1.0 alpha:0.12] : [UIColor colorWithWhite:0.0 alpha:0.09]);
 
     for(NSUInteger i=0; i<rows.count; i++) {
         UIView *row=rows[i];
@@ -1839,92 +1815,62 @@ static UIView *FMCreateGroupedCard(NSArray<UIView *> *rows, CGFloat indent) {
     return card;
 }
 
-static UIControl *FMSettingsNavigationRow(NSString *name,NSString *subtitle,NSString *symbol,UIColor *badgeColor,id target,SEL action) {
-    FMGroupedRowControl *row=[FMGroupedRowControl new];
-    row.translatesAutoresizingMaskIntoConstraints=NO;
-    row.layer.cornerRadius=12;
-    row.backgroundColor=FMThemeColor(FMColorSurface);
-    row.idleBackgroundColor=FMThemeColor(FMColorSurface);
+static UIControl *FMSettingsNavigationRow(NSString *name, NSString *subtitle, id target, SEL action) {
+    FMGroupedRowControl *row = [FMGroupedRowControl new];
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    row.layer.cornerRadius = 12;
+    row.backgroundColor = FMSystemSettingsColor(FMColorSurface);
+    row.idleBackgroundColor = row.backgroundColor;
 
-    UIView *badge=nil;
-    if(symbol.length) {
-        badge=[UIView new];
-        badge.translatesAutoresizingMaskIntoConstraints=NO;
-        badge.layer.cornerRadius=8;
-        badge.layer.masksToBounds=YES;
-        badge.backgroundColor=badgeColor?:[UIColor colorWithRed:0 green:122/255.0 blue:255/255.0 alpha:1.0];
-        [row addSubview:badge];
+    UILabel *title = [UILabel new];
+    title.text = name;
+    title.textColor = UIColor.labelColor;
+    title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    title.adjustsFontForContentSizeCategory = YES;
+    [title setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
-        UIImageSymbolConfiguration *config=[UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightSemibold];
-        UIImage *baseImg=[UIImage systemImageNamed:symbol withConfiguration:config] ?: [UIImage systemImageNamed:symbol];
-        UIImageView *icon=[[UIImageView alloc] initWithImage:
-            [baseImg imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
-        icon.translatesAutoresizingMaskIntoConstraints=NO;
-        icon.tintColor=UIColor.whiteColor;
-        icon.contentMode=UIViewContentModeScaleAspectFit;
-        [badge addSubview:icon];
+    UIStackView *line = [[UIStackView alloc] initWithArrangedSubviews:@[title]];
+    line.axis = UILayoutConstraintAxisHorizontal;
+    line.alignment = UIStackViewAlignmentCenter;
+    line.spacing = 8;
+    line.translatesAutoresizingMaskIntoConstraints = NO;
+    line.userInteractionEnabled = NO;
 
-        [NSLayoutConstraint activateConstraints:@[
-            [badge.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:14],
-            [badge.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-            [badge.widthAnchor constraintEqualToConstant:32],
-            [badge.heightAnchor constraintEqualToConstant:32],
-            [icon.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
-            [icon.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
-            [icon.widthAnchor constraintEqualToConstant:19],
-            [icon.heightAnchor constraintEqualToConstant:19]
-        ]];
+    if (subtitle.length) {
+        UILabel *detail = [UILabel new];
+        detail.text = subtitle;
+        detail.textColor = UIColor.secondaryLabelColor;
+        detail.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        detail.adjustsFontForContentSizeCategory = YES;
+        detail.textAlignment = NSTextAlignmentRight;
+        detail.lineBreakMode = NSLineBreakByTruncatingTail;
+        detail.tag = 9235;
+        [detail setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisHorizontal];
+        [line addArrangedSubview:detail];
     }
-
-    UIStackView *textStack=[UIStackView new];
-    textStack.translatesAutoresizingMaskIntoConstraints=NO;
-    textStack.axis=UILayoutConstraintAxisVertical;
-    textStack.alignment=UIStackViewAlignmentLeading;
-    textStack.spacing=3;
-    textStack.userInteractionEnabled=NO;
-    [row addSubview:textStack];
-
-    UILabel *title=[UILabel new];
-    title.text=name;
-    title.textColor=FMThemeColor(FMColorText);
-    title.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
-    [textStack addArrangedSubview:title];
-
-    if(subtitle.length) {
-        UILabel *detail=[UILabel new];
-        detail.text=subtitle;
-        detail.textColor=FMThemeColor(FMColorSecondary);
-        detail.font=[UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
-        detail.numberOfLines=1;
-        detail.tag=9235;
-        [textStack addArrangedSubview:detail];
+    if (action) {
+        UIImageSymbolConfiguration *configuration =
+            [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote scale:UIImageSymbolScaleSmall];
+        UIImageView *chevron = [[UIImageView alloc] initWithImage:
+            [UIImage systemImageNamed:@"chevron.forward" withConfiguration:configuration]];
+        chevron.tintColor = UIColor.tertiaryLabelColor;
+        [chevron setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [chevron setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [line addArrangedSubview:chevron];
+        [row addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    } else {
+        row.userInteractionEnabled = NO;
     }
-
-    UIImageView *arrow=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
-    arrow.tintColor=FMThemeColor(FMColorSecondary);
-    arrow.translatesAutoresizingMaskIntoConstraints=NO;
-    [row addSubview:arrow];
-
-    NSLayoutXAxisAnchor *leadingAnchor = badge ? badge.trailingAnchor : row.leadingAnchor;
-    CGFloat leadingConst = badge ? 12 : 16;
+    [row addSubview:line];
     [NSLayoutConstraint activateConstraints:@[
-        [textStack.leadingAnchor constraintEqualToAnchor:leadingAnchor constant:leadingConst],
-        [textStack.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [textStack.trailingAnchor constraintLessThanOrEqualToAnchor:arrow.leadingAnchor constant:-10],
-        [arrow.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-16],
-        [arrow.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [arrow.heightAnchor constraintEqualToConstant:14],
-        [arrow.widthAnchor constraintEqualToConstant:9]
+        [line.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:16],
+        [line.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-16],
+        [line.centerYAnchor constraintEqualToAnchor:row.centerYAnchor]
     ]];
-    if(action) [row addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    else {arrow.hidden=YES;row.userInteractionEnabled=NO;}
-    row.accessibilityLabel=subtitle.length?[NSString stringWithFormat:@"%@，%@",name,subtitle]:name;
-    row.accessibilityTraits=action?UIAccessibilityTraitButton:UIAccessibilityTraitStaticText;
+    row.accessibilityLabel = name;
+    row.accessibilityValue = subtitle;
+    row.accessibilityTraits = action ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
     return row;
-}
-
-static UIControl *FMSettingsNavigationRowCustom(NSString *name,NSString *subtitle,NSString *symbol,UIColor *badgeColor,BOOL subtle,id target,SEL action) {
-    return FMSettingsNavigationRow(name,subtitle,symbol,badgeColor,target,action);
 }
 
 @interface FMSettingsRootController : UIViewController <UIDocumentPickerDelegate>
@@ -5093,7 +5039,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
     // Refresh all loaded pages so Back never reveals the previous palette.
     for(UIViewController *controller in self.settingsNavigation.viewControllers) {
         if(!controller.isViewLoaded) continue;
-        controller.view.backgroundColor=FMThemeColor(FMColorBackground);
+        controller.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
         if([controller isKindOfClass:FMSettingsSectionController.class])
             [(FMSettingsSectionController*)controller rebuild];
         else if([controller isKindOfClass:FMSettingsRootController.class])
@@ -5102,11 +5048,11 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
             [(FMDockSettingsController*)controller rebuild];
         else if([controller isKindOfClass:LCOrbitSharedTweaksViewController.class])
             [(LCOrbitSharedTweaksViewController*)controller
-                updateBackground:FMThemeColor(FMColorBackground)
-                surface:FMThemeColor(FMColorSurface)
-                text:FMThemeColor(FMColorText)
-                secondary:FMThemeColor(FMColorSecondary)
-                accent:FMAccent()];
+                updateBackground:UIColor.systemGroupedBackgroundColor
+                surface:UIColor.secondarySystemGroupedBackgroundColor
+                text:UIColor.labelColor
+                secondary:UIColor.secondaryLabelColor
+                accent:UIColor.systemBlueColor];
     }
 }
 - (void)populateSettingsCategory:(NSString *)category stack:(UIStackView *)s {
@@ -5115,7 +5061,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
         [self appearanceModeControl:s];
         [self spacer:s size:14];
         [self section:@"显示方式" sub:nil in:s];
-        [self addRow:FMSettingsNavigationRow(@"侧边栏",@"微珠形态、展开栏布局、透明度与回弹动画",nil,nil,self,@selector(openDock)) height:60 to:s];
+        [self addRow:FMSettingsNavigationRow(@"侧边栏",@"微珠形态、展开栏布局、透明度与回弹动画",self,@selector(openDock)) height:60 to:s];
         [self spacer:s size:16];
         [self diyPage:s];
     } else if([category isEqualToString:@"behavior"]) {
@@ -5308,6 +5254,10 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
     row.translatesAutoresizingMaskIntoConstraints=NO;
     [row.heightAnchor constraintEqualToConstant:52].active=YES;
     UILabel *l=[self label:title size:15 weight:UIFontWeightMedium];
+    if (FMSettingsStyleDepth) {
+        l.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        l.adjustsFontForContentSizeCategory=YES;
+    }
     l.translatesAutoresizingMaskIntoConstraints=NO;
     l.adjustsFontSizeToFitWidth=YES;
     l.minimumScaleFactor=.79;
@@ -5391,17 +5341,25 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
 - (void)note:(NSString *)text in:(UIStackView *)stack {
     UILabel *description=[self label:text size:12 weight:UIFontWeightRegular];
     description.textColor=FMThemeColor(FMColorSecondary);
+    if (FMSettingsStyleDepth) {
+        description.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        description.adjustsFontForContentSizeCategory=YES;
+    }
     [stack addArrangedSubview:description];
 }
 - (void)section:(NSString *)title sub:(NSString *)sub in:(UIStackView *)stack {
     UILabel *heading=[self label:title size:13 weight:UIFontWeightSemibold];
     heading.textColor=FMThemeColor(FMColorSecondary);
+    if (FMSettingsStyleDepth) {
+        heading.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        heading.adjustsFontForContentSizeCategory=YES;
+    }
     [stack addArrangedSubview:heading];
     if(sub.length) [self note:sub in:stack];
 }
 - (void)settingsPage:(UIStackView*)s {
     [self section:@"显示布局" sub:nil in:s];
-    [self addRow:FMSettingsNavigationRow(@"侧边栏",@"微珠形态、展开栏布局、透明度与回弹动画",nil,nil,self,@selector(openDock)) height:60 to:s];
+    [self addRow:FMSettingsNavigationRow(@"侧边栏",@"微珠形态、展开栏布局、透明度与回弹动画",self,@selector(openDock)) height:60 to:s];
     [self spacer:s size:8];
     [self section:@"基础交互" sub:nil in:s];
     [self settingSwitch:s title:@"最近打开的 App 置顶"
@@ -5753,16 +5711,9 @@ static UIImage *FMCreateWinterSnowImage(FMSnowflakeStyle style) {
     BOOL dark=well.tag==201;
     NSString *hex=FMHex(well.selectedColor);
     if(!hex) return;
-    NSArray *before=FMSettingsPalette();
     SetPref(dark?@"accentDark":@"accentLight",hex);
-    if(self.settingsWindow) {
-        NSArray *after=FMSettingsPalette();
-        self.settingsWindow.backgroundColor=FMThemeColor(FMColorBackground);
-        FMApplyNavigationTheme(self.settingsNavigation);
-        for(UIViewController *controller in self.settingsNavigation.viewControllers)
-            if(controller.isViewLoaded) FMRefreshSettingsColors(controller.view,before,after);
-        [self refreshOrbPreview];
-    } else [self draw];
+    if (self.settingsNavigation) [self refreshOrbPreview];
+    else [self draw];
     FMLog(@"theme-color",[NSString stringWithFormat:@"%@=%@",dark?@"dark":@"light",hex]);
 }
 - (void)customThemeColorRow:(UIStackView *)stack title:(NSString *)title dark:(BOOL)dark {
@@ -6875,9 +6826,9 @@ static BOOL sHasAttemptedAutoLaunch=NO;
 @implementation FMSettingsRootController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=@"设置";
-    self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeAlways;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
+    self.title=@"微珠设置";
+    self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
     UIScrollView *scroll=[UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints=NO;
     scroll.backgroundColor=UIColor.clearColor;
@@ -6902,15 +6853,8 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         }];
     [self rebuild];
 }
-- (UIControl *)navigationRow:(NSString *)name subtitle:(NSString *)subtitle
-                     symbol:(NSString *)symbol badgeColor:(UIColor *)badgeColor action:(SEL)action {
-    UIControl *row=FMSettingsNavigationRow(name,subtitle,symbol,badgeColor,self,action);
-    if(action==@selector(checkForUpdates)) self.updateStatusLabel=(UILabel *)[row viewWithTag:9235];
-    return row;
-}
-- (UIControl *)navigationRowSubtle:(NSString *)name subtitle:(NSString *)subtitle
-                           symbol:(NSString *)symbol badgeColor:(UIColor *)badgeColor action:(SEL)action {
-    UIControl *row=FMSettingsNavigationRowCustom(name,subtitle,symbol,badgeColor,YES,self,action);
+- (UIControl *)navigationRow:(NSString *)name subtitle:(NSString *)subtitle action:(SEL)action {
+    UIControl *row=FMSettingsNavigationRow(name,subtitle,self,action);
     if(action==@selector(checkForUpdates)) self.updateStatusLabel=(UILabel *)[row viewWithTag:9235];
     return row;
 }
@@ -7328,6 +7272,12 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         });
     });
 }
+- (void)openAppearance {
+    [self.navigationController pushViewController:[[FMSettingsSectionController alloc] initWithSection:@"appearance"] animated:YES];
+}
+- (void)openBehavior {
+    [self.navigationController pushViewController:[[FMSettingsSectionController alloc] initWithSection:@"behavior"] animated:YES];
+}
 - (void)openCompatibility {
     FMSettingsSectionController *detail=[[FMSettingsSectionController alloc] initWithSection:@"compatibility"];
     [self.navigationController pushViewController:detail animated:YES];
@@ -7349,16 +7299,17 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     if(!FMHostUI()) return;
     LCOrbitSharedTweaksViewController *manager=
         [[LCOrbitSharedTweaksViewController alloc]
-            initWithBackground:FMThemeColor(FMColorBackground)
-            surface:FMThemeColor(FMColorSurface)
-            text:FMThemeColor(FMColorText)
-            secondary:FMThemeColor(FMColorSecondary)
-            accent:FMAccent()];
+            initWithBackground:UIColor.systemGroupedBackgroundColor
+            surface:UIColor.secondarySystemGroupedBackgroundColor
+            text:UIColor.labelColor
+            secondary:UIColor.secondaryLabelColor
+            accent:UIColor.systemBlueColor];
     [self.navigationController pushViewController:manager animated:YES];
 }
 - (void)rebuild {
     if(!self.isViewLoaded || !self.contentScroll) return;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
+    FM_WITH_SETTINGS_STYLE;
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
     UIScrollView *scroll=self.contentScroll;
     CGFloat oldOffset=scroll.contentOffset.y;
     for(UIView *view in [scroll.subviews copy])
@@ -7377,37 +7328,27 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-36]
     ]];
     FMManager *manager=[FMManager shared];
-    // Display/Appearance and Interaction are inline on the root settings
-    // page. Less frequently used management sections navigate.
-    [manager populateSettingsCategory:@"appearance" stack:stack];
-    UIView *gap=[UIView new];[gap.heightAnchor constraintEqualToConstant:12].active=YES;
-    [stack addArrangedSubview:gap];
-    [manager populateSettingsCategory:@"behavior" stack:stack];
-    UIView *secondGap=[UIView new];
-    [secondGap.heightAnchor constraintEqualToConstant:12].active=YES;
-    [stack addArrangedSubview:secondGap];
+    [manager section:@"微珠" sub:nil in:stack];
+    UIControl *appearance=FMSettingsNavigationRow(@"显示与外观",nil,self,@selector(openAppearance));
+    UIControl *behavior=FMSettingsNavigationRow(@"交互与切换",nil,self,@selector(openBehavior));
+    [appearance.heightAnchor constraintEqualToConstant:48].active=YES;
+    [behavior.heightAnchor constraintEqualToConstant:48].active=YES;
+    [stack addArrangedSubview:FMCreateGroupedCard(@[appearance,behavior],16)];
+    [manager spacer:stack size:6];
     [manager section:@"管理与支持" sub:nil in:stack];
     UIControl *apps=[self navigationRow:@"应用管理" subtitle:FMHostUI()?@"收藏、排序、自动画中画与独立设置":@"收藏、排序与独立设置"
-                               symbol:@"square.stack.3d.up.fill"
-                           badgeColor:[UIColor colorWithRed:0/255.0 green:122/255.0 blue:255/255.0 alpha:1.0]
                                action:@selector(openApps)];
     [apps.heightAnchor constraintEqualToConstant:60].active=YES;
     UIControl *compatibility=[self navigationRow:@"应用兼容性" subtitle:@"按 App 选择兼容性启动方式"
-        symbol:@"checkmark.shield.fill"
-        badgeColor:[UIColor colorWithRed:255/255.0 green:149/255.0 blue:0/255.0 alpha:1.0]
         action:@selector(openCompatibility)];
     [compatibility.heightAnchor constraintEqualToConstant:60].active=YES;
     UIControl *shared=nil;
     if(FMHostUI()) {
         shared=[self navigationRow:@"插件管理" subtitle:@"按 App 分配、启停和批量共享"
-                                   symbol:@"puzzlepiece.extension.fill"
-                               badgeColor:[UIColor colorWithRed:88/255.0 green:86/255.0 blue:214/255.0 alpha:1.0]
                                    action:@selector(openSharedTweaks)];
         [shared.heightAnchor constraintEqualToConstant:60].active=YES;
     }
     UIControl *logs=[self navigationRow:@"诊断日志" subtitle:@"查看、导出和清除运行日志"
-                               symbol:@"waveform.path.ecg.rectangle.fill"
-                           badgeColor:[UIColor colorWithRed:175/255.0 green:82/255.0 blue:222/255.0 alpha:1.0]
                                action:@selector(openDiagnostics)];
     [logs.heightAnchor constraintEqualToConstant:60].active=YES;
     NSMutableArray<UIView *> *mgmtRows=[NSMutableArray array];
@@ -7415,7 +7356,7 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     if(compatibility) [mgmtRows addObject:compatibility];
     if(shared) [mgmtRows addObject:shared];
     if(logs) [mgmtRows addObject:logs];
-    UIView *mgmtCard=FMCreateGroupedCard(mgmtRows,58);
+    UIView *mgmtCard=FMCreateGroupedCard(mgmtRows,16);
     if(mgmtCard) [stack addArrangedSubview:mgmtCard];
     UIView *space=[UIView new];[space.heightAnchor constraintEqualToConstant:14].active=YES;
     [stack addArrangedSubview:space];
@@ -7427,8 +7368,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     [manager section:@"配置与更新" sub:nil in:stack];
     NSString *version=[NSString stringWithFormat:@"v%@ · %@",FM_MENU_VERSION,FMCommitSummary()];
     UIControl *versionRow=[self navigationRow:@"当前版本" subtitle:version
-        symbol:@"info.circle.fill"
-        badgeColor:[UIColor colorWithRed:142/255.0 green:142/255.0 blue:147/255.0 alpha:1.0]
         action:NULL];
     versionRow.userInteractionEnabled=YES;
     [versionRow addTarget:self action:@selector(versionRowTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -7436,58 +7375,28 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     press.minimumPressDuration=0.55;
     [versionRow addGestureRecognizer:press];
     [versionRow.heightAnchor constraintEqualToConstant:60].active=YES;
-    UIControl *autoUpdateRow=[self navigationRow:@"自动检测更新" subtitle:nil
-        symbol:@"arrow.triangle.2.circlepath"
-        badgeColor:[UIColor colorWithRed:52/255.0 green:199/255.0 blue:89/255.0 alpha:1.0]
-        action:NULL];
-    autoUpdateRow.userInteractionEnabled=YES;
-    autoUpdateRow.isAccessibilityElement=NO;
-    UISwitch *autoUpdateSwitch=[UISwitch new];
-    autoUpdateSwitch.on=BoolPref(@"autoCheckUpdate",YES);
-    autoUpdateSwitch.tag=25;
-    autoUpdateSwitch.onTintColor=FMSwitchGreen();
-    autoUpdateSwitch.accessibilityLabel=@"自动检测更新";
-    autoUpdateSwitch.translatesAutoresizingMaskIntoConstraints=NO;
-    [autoUpdateSwitch addTarget:manager action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
-    [autoUpdateRow addSubview:autoUpdateSwitch];
-    [NSLayoutConstraint activateConstraints:@[
-        [autoUpdateRow.heightAnchor constraintEqualToConstant:60],
-        [autoUpdateSwitch.trailingAnchor constraintEqualToAnchor:autoUpdateRow.trailingAnchor constant:-16],
-        [autoUpdateSwitch.centerYAnchor constraintEqualToAnchor:autoUpdateRow.centerYAnchor]
-    ]];
-    for(UIView *view in autoUpdateRow.subviews)
-        if([view isKindOfClass:UIStackView.class])
-            [view.trailingAnchor constraintLessThanOrEqualToAnchor:autoUpdateSwitch.leadingAnchor constant:-10].active=YES;
+    UIView *autoUpdateRow=[manager switchRowWithTitle:@"自动检测更新"
+        key:@"autoCheckUpdate" defaultValue:YES tag:25];
     UIControl *checkRow=[self navigationRow:@"检测更新"
         subtitle:self.checkingUpdate?@"正在检查最新发布版…":@"检查微珠最新发布版"
-        symbol:@"arrow.triangle.2.circlepath.circle.fill"
-        badgeColor:[UIColor colorWithRed:52/255.0 green:199/255.0 blue:89/255.0 alpha:1.0]
         action:@selector(checkForUpdates)];
     [checkRow.heightAnchor constraintEqualToConstant:60].active=YES;
     UIControl *backupRow=[self navigationRow:@"备份配置"
         subtitle:@"导出并覆盖保存到 iCloud 云盘 (JSON)"
-        symbol:@"icloud.and.arrow.up.fill"
-        badgeColor:[UIColor colorWithRed:0/255.0 green:122/255.0 blue:255/255.0 alpha:1.0]
         action:@selector(backupConfigToiCloud)];
     [backupRow.heightAnchor constraintEqualToConstant:60].active=YES;
     UIControl *restoreRow=[self navigationRow:@"恢复配置"
         subtitle:@"从 iCloud 云盘备份中选择并导入设置"
-        symbol:@"icloud.and.arrow.down.fill"
-        badgeColor:[UIColor colorWithRed:255/255.0 green:149/255.0 blue:0/255.0 alpha:1.0]
         action:@selector(restoreConfigFromiCloud)];
     [restoreRow.heightAnchor constraintEqualToConstant:60].active=YES;
     UIControl *access=nil;
     if(FMHostUI()) {
         access=[self navigationRow:@"GitHub 访问" subtitle:@"账号、Token 与连接验证"
-            symbol:@"key.fill"
-            badgeColor:[UIColor colorWithRed:88/255.0 green:86/255.0 blue:214/255.0 alpha:1.0]
             action:@selector(openGitHub)];
         [access.heightAnchor constraintEqualToConstant:60].active=YES;
     }
     UIControl *repository=[self navigationRow:@"GitHub 仓库"
         subtitle:@"github.com/dompling/LC-SS-widget-export"
-        symbol:@"link.circle.fill"
-        badgeColor:[UIColor colorWithRed:0/255.0 green:122/255.0 blue:255/255.0 alpha:1.0]
         action:@selector(openRepository)];
     [repository.heightAnchor constraintEqualToConstant:60].active=YES;
     NSMutableArray<UIView *> *configRows=[NSMutableArray array];
@@ -7498,7 +7407,7 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     if(restoreRow) [configRows addObject:restoreRow];
     if(access) [configRows addObject:access];
     if(repository) [configRows addObject:repository];
-    UIView *configCard=FMCreateGroupedCard(configRows,58);
+    UIView *configCard=FMCreateGroupedCard(configRows,16);
     if(configCard) [stack addArrangedSubview:configCard];
     [manager note:@"" in:stack];
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -7523,7 +7432,7 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     NSDictionary *titles=@{@"appearance":@"显示与外观",@"behavior":@"交互与切换",
                            @"apps":@"应用管理",@"compatibility":@"应用兼容性",@"diagnostics":@"诊断日志",@"github":@"GitHub 访问"};
     self.title=titles[self.sectionKey]?:@"设置";
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
     UIScrollView *scroll=[UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints=NO;
     scroll.backgroundColor=UIColor.clearColor;
@@ -7699,7 +7608,8 @@ static BOOL sHasAttemptedAutoLaunch=NO;
 }
 - (void)rebuild {
     if(!self.isViewLoaded || !self.contentScroll) return;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
+    FM_WITH_SETTINGS_STYLE;
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
     UIScrollView *scroll=self.contentScroll;
     CGFloat offset=scroll.contentOffset.y;
     for(UIView *child in [scroll.subviews copy])
@@ -7802,10 +7712,6 @@ static UILabel *FMDockLabelWithWeight(NSString *text,CGFloat size,UIFontWeight w
 static UILabel *FMDockLabel(NSString *text,CGFloat size,UIColor *color) {
     return FMDockLabelWithWeight(text,size,UIFontWeightRegular,color);
 }
-static CGFloat FMDockCardRadius(void) {
-    if(@available(iOS 26.0,*)) return 26;
-    return 14;
-}
 // One row of a group: the content inset like a list row, a hairline above it and at
 // least minHeight tall. A row is only ever in the stack while it is on show (closing a
 // group takes it out), so its own height can be stated outright.
@@ -7848,7 +7754,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     UIView *card=[UIView new];
     card.translatesAutoresizingMaskIntoConstraints=NO;
     card.backgroundColor=FMThemeColor(FMColorSurface);
-    card.layer.cornerRadius=FMDockCardRadius();
+    card.layer.cornerRadius=12;
     card.layer.cornerCurve=kCACornerCurveContinuous;
     card.clipsToBounds=YES;
     card.layer.masksToBounds=YES;
@@ -8404,7 +8310,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     [super viewDidLoad];
     self.title=@"侧边栏";
     self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
     self.bodyRows=[NSMutableArray array];
     self.groupStacks=[NSMutableArray array];
     self.chevrons=[NSMutableArray array];
@@ -8488,7 +8394,8 @@ static UIView *FMDockCard(UIStackView *rows) {
 }
 - (void)rebuild {
     if(!self.isViewLoaded) return;
-    self.view.backgroundColor=FMThemeColor(FMColorBackground);
+    FM_WITH_SETTINGS_STYLE;
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
     [self applyBackdrop];
     UIScrollView *scroll=self.scroll;
     CGFloat offset=scroll.contentOffset.y;
@@ -8515,6 +8422,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     [self addResetCard];
     FMEndPreferenceSnapshot();
     [self applyVisibilityAnimated:NO];
+    FMSettingsStyleDepth=previousSettingsStyleDepth;
     [self.preview reload];
     dispatch_async(dispatch_get_main_queue(), ^{
         if(self.scroll!=scroll || !scroll.window) return;

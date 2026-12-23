@@ -188,9 +188,8 @@ struct LCSettingsView: View {
                     }
                     if #available(iOS 16.0, *) {
                         NavigationLink(isActive: $showMicrobeadSettings) {
-                            LCMicrobeadSettingsView()
-                                .navigationTitle("微珠设置")
-                                .navigationBarTitleDisplayMode(.inline)
+                            LCMicrobeadSettingsView(isPresented: $showMicrobeadSettings)
+                                .toolbar(.hidden, for: .navigationBar)
                         } label: {
                             Text("微珠设置")
                         }

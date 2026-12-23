@@ -18,13 +18,15 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title=self.tweakAudit?@"Tweak 加载日志":@"微珠运行日志";
-    self.view.backgroundColor=UIColor.systemBackgroundColor;
+    self.view.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.navigationItem.largeTitleDisplayMode=UINavigationItemLargeTitleDisplayModeNever;
     UITextView *text=[UITextView new];
     text.editable=NO;
     text.selectable=YES;
     text.alwaysBounceVertical=YES;
     text.translatesAutoresizingMaskIntoConstraints=NO;
     text.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+    text.layer.cornerRadius=12;
     text.textColor=UIColor.labelColor;
     text.font=[UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
     text.textContainerInset=UIEdgeInsetsMake(14,12,14,12);

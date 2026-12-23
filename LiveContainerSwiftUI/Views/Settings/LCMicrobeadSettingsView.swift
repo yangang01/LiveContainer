@@ -6,13 +6,33 @@ extension Notification.Name {
 
 @available(iOS 16.0, *)
 struct LCMicrobeadSettingsView: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UINavigationController {
-        LCOrbitMakeSettingsNavigation()
+    @Binding var isPresented: Bool
+
+    final class Coordinator {
+        var close: () -> Void = {}
     }
 
-    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
-    static func dismantleUIViewController(_ controller: UINavigationController, coordinator: ()) {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let navigation = LCOrbitMakeSettingsNavigation()
+        let coordinator = context.coordinator
+        let back = UIAction(title: "lc.tabView.settings".loc, image: UIImage(systemName: "chevron.backward")) { [weak coordinator] _ in
+            coordinator?.close()
+        }
+        navigation.viewControllers.first?.navigationItem.leftBarButtonItem =
+            UIBarButtonItem(primaryAction: back)
+        return navigation
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {
+        let presentation = $isPresented
+        context.coordinator.close = { presentation.wrappedValue = false }
+    }
+
+    static func dismantleUIViewController(_ controller: UINavigationController, coordinator: Coordinator) {
         LCOrbitEndSettingsNavigation(controller)
     }
 }
