@@ -2053,6 +2053,7 @@ static void FMPopItems(NSArray<NSDictionary *> *items,NSArray<UIView *> *divider
 // times. Remember the last result until the inventory or the order changes.
 + (instancetype)shared;
 - (void)installIfPossible;
+- (void)installIfPossibleInScene:(nullable UIWindowScene *)scene;
 - (void)checkOrbUpdateIfNeeded;
 - (void)syncAutomaticUpdateTimer;
 - (void)applyOrbUpdateIndicator;
@@ -2173,17 +2174,23 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     return m;
 }
 - (UIWindowScene *)foregroundScene {
-    if(@available(iOS 13.0,*)) {
-        for(UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-            if([s isKindOfClass:UIWindowScene.class] &&
-               s.activationState==UISceneActivationStateForegroundActive)
-                return (UIWindowScene*)s;
+    UIWindowScene *fallback = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class] ||
+            scene.activationState != UISceneActivationStateForegroundActive) continue;
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        for (UIWindow *window in windowScene.windows) {
+            if (window.isKeyWindow && window != self.window) return windowScene;
         }
+        if (windowScene == self.window.windowScene || !fallback) fallback = windowScene;
     }
-    return nil;
+    return fallback;
 }
 - (void)installIfPossible {
-    UIWindowScene *scene=[self foregroundScene];
+    [self installIfPossibleInScene:nil];
+}
+- (void)installIfPossibleInScene:(UIWindowScene *)preferredScene {
+    UIWindowScene *scene = preferredScene && preferredScene.activationState == UISceneActivationStateForegroundActive ? preferredScene : [self foregroundScene];
     if(!scene || (!GuestInfo() && !FMHostUI())) return;
     // During scene transitions UIKit can briefly report invalid geometry.
     // Never feed NaN, infinite, or zero dimensions into a CALayer.
@@ -2196,7 +2203,10 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     if(![NSUserDefaults respondsToSelector:sideSel] || ![NSUserDefaults respondsToSelector:procSel]) return;
     if(((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,sideSel) ||
        ((BOOL(*)(id,SEL))objc_msgSend)(NSUserDefaults.class,procSel)) return;
-    if(self.window && self.window.windowScene != scene) [self detachFromScene];
+    if (self.window && (self.window.windowScene != scene ||
+                        self.overlayView.window != self.window)) {
+        [self detachFromScene];
+    }
     FMStyleScene=scene;
     [self observeAppearanceInScene:scene];
     if(self.window) {
@@ -6488,8 +6498,7 @@ static UIImage *FMCreateWinterSnowImage(FMSnowflakeStyle style) {
     FMBeginPreferenceSnapshot();
     @try {
     if(![LCOrbitMultitask isEnabled]) return;
-    [self installIfPossible];
-    if(!self.window || self.settingsWindow) return;
+    if(!self.window || self.settingsNavigation) return;
     if([LCOrbitMultitask usesSystemMenu]) { [self draw];return; }
     self.apps=InstalledAppsCached();self.page=@"apps";
     [self rememberCurrentApp];
@@ -8563,12 +8572,51 @@ static UIView *FMDockCard(UIStackView *rows) {
 @property(nonatomic,strong) id taskMenuObserver;
 @property(nonatomic,strong) id configurationObserver;
 @property(nonatomic,strong) id configurationFailureObserver;
+@property(nonatomic,strong) NSTimer *mountRetryTimer;
+@property(nonatomic,weak) UIWindowScene *mountRetryScene;
+@property(nonatomic,assign) NSUInteger mountRetriesRemaining;
 @end
 @implementation LCFloatingMenuModule
+- (void)stopMountRetries {
+    [self.mountRetryTimer invalidate];
+    self.mountRetryTimer = nil;
+    self.mountRetryScene = nil;
+}
+
+- (void)mountOverlayInScene:(UIWindowScene *)scene {
+    if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) return;
+    FMManager *manager = [FMManager shared];
+    [manager installIfPossibleInScene:scene ?: self.mountRetryScene];
+    if (manager.window && manager.overlayView.window == manager.window) {
+        self.mountRetriesRemaining = 6;
+        [self stopMountRetries];
+        return;
+    }
+    if (scene) self.mountRetryScene = scene;
+    if (self.mountRetryTimer || self.mountRetriesRemaining == 0) return;
+
+    __weak typeof(self) weakSelf = self;
+    self.mountRetryTimer = [NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) {
+        typeof(self) owner = weakSelf;
+        if (!owner) {
+            [timer invalidate];
+            return;
+        }
+        owner.mountRetriesRemaining--;
+        [owner mountOverlayInScene:nil];
+        if (owner.mountRetriesRemaining == 0 && owner.mountRetryTimer) {
+            FMLog(@"overlay-mount-deferred", FMHostUI() ? @"lc-host" : @"guest");
+            [owner stopMountRetries];
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.mountRetryTimer forMode:NSRunLoopCommonModes];
+}
+
 - (NSString *)moduleIdentifier { return @"FloatingMenu"; }
 - (void)orbitDidStartWithContext:(LCOrbitContext *)context {
     [[FMManager shared] invalidatePendingLaunch];
     [FMManager shared].orbitContext=context;
+    self.mountRetriesRemaining = 6;
     BOOL hostUI=FMHostUI();
     if(hostUI) {
         if([LCOrbitMultitask isEnabled]) {
@@ -8585,8 +8633,11 @@ static UIView *FMDockCard(UIStackView *rows) {
                 FMLog(@"multitask-launch-failed",error.localizedDescription);
                 [manager showMessage:@"多任务启动失败" details:error.localizedDescription?:@"请从 LC 检查应用。"];
             }];
+        __weak typeof(self) weakSelf = self;
         self.taskMenuObserver=[NSNotificationCenter.defaultCenter addObserverForName:LCOrbitMultitaskMenuRequestedNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                UIViewController *task = [LCOrbitMultitask activeWindow];
+                [weakSelf mountOverlayInScene:task.viewIfLoaded.window.windowScene];
                 [manager showMultitaskMenuExpanded:[note.userInfo[@"expanded"] boolValue]];
             }];
         self.configurationObserver=[NSNotificationCenter.defaultCenter addObserverForName:LCOrbitMultitaskConfigurationChangedNotification
@@ -8615,7 +8666,7 @@ static UIView *FMDockCard(UIStackView *rows) {
                    dispatch_get_main_queue(),^{
         [LCOrbitTweakAudit captureSnapshot];
     });
-    [[FMManager shared] installIfPossible];
+    [self mountOverlayInScene:nil];
     if(hostUI) {
         [[FMManager shared] checkAutoLaunchLastAppIfNeeded];
     } else {
@@ -8627,6 +8678,10 @@ static UIView *FMDockCard(UIStackView *rows) {
     if([event isEqualToString:UIApplicationDidEnterBackgroundNotification] ||
        [event isEqualToString:UIApplicationWillResignActiveNotification] ||
        [event isEqualToString:UISceneWillDeactivateNotification]) {
+        if (!scene || scene == manager.window.windowScene || scene == self.mountRetryScene) {
+            [self stopMountRetries];
+            self.mountRetriesRemaining = 6;
+        }
         UIApplication.sharedApplication.idleTimerDisabled=NO;
         if(!scene || scene==manager.window.windowScene || scene==manager.settingsWindow.windowScene) {
             [manager cancelDropletInteraction];
@@ -8637,8 +8692,12 @@ static UIView *FMDockCard(UIStackView *rows) {
         return;
     }
     if([event isEqualToString:UISceneDidDisconnectNotification]) {
-        if(scene && (scene==manager.window.windowScene || scene==manager.settingsWindow.windowScene))
+        if (scene && (scene == manager.window.windowScene || scene == manager.settingsWindow.windowScene)) {
             [manager detachFromScene];
+            [self stopMountRetries];
+            self.mountRetriesRemaining = 6;
+            [self mountOverlayInScene:nil];
+        }
         return;
     }
     if([event isEqualToString:UIApplicationDidReceiveMemoryWarningNotification]) return;
@@ -8654,9 +8713,12 @@ static UIView *FMDockCard(UIStackView *rows) {
         [manager refreshUI];
         FMSyncSharedTweaks(nil);
     }
-    [manager installIfPossible];
+    BOOL windowReady = [event isEqualToString:UIWindowDidBecomeKeyNotification] ||
+        [event isEqualToString:UISceneDidActivateNotification];
+    [self mountOverlayInScene:windowReady ? scene : nil];
 }
 - (void)orbitWillStop {
+    [self stopMountRetries];
     if(self.configurationFailureObserver) {
         [NSNotificationCenter.defaultCenter removeObserver:self.configurationFailureObserver];
         self.configurationFailureObserver=nil;

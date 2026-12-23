@@ -110,6 +110,7 @@
                            UISceneDidDisconnectNotification,
                            UISceneWillEnterForegroundNotification,
                            UIWindowDidBecomeVisibleNotification,
+                           UIWindowDidBecomeKeyNotification,
                            @"UIApplicationDidChangeStatusBarOrientationNotification"]) {
         __weak typeof(self) weakSelf=self;
         id token=[center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
@@ -117,8 +118,7 @@
             LCOrbitCore *core=weakSelf;
             if(!core) return;
             // Our own overlay becoming visible must not recursively bootstrap modules.
-            if([name isEqualToString:UIWindowDidBecomeVisibleNotification] &&
-               note.object==core.context.overlays.window) return;
+            if (note.object == core.context.overlays.window) return;
             UIWindowScene *scene=[note.object isKindOfClass:UIWindowScene.class] ?
                 (UIWindowScene *)note.object :
                 ([note.object isKindOfClass:UIWindow.class] ? ((UIWindow *)note.object).windowScene : nil);
