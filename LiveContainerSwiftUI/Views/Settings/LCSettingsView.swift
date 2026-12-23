@@ -352,8 +352,8 @@ struct LCSettingsView: View {
             if LCOrbitConsumeSettingsRequest() { showMicrobeadSettings = true }
         }
         .onChange(of: sharedModel.selectedTab) { tab in
-            if tab == .settings && LCOrbitHasPendingSettingsRequest() {
-                if LCOrbitConsumeSettingsRequest() { showMicrobeadSettings = true }
+            if tab == .settings && LCOrbitConsumeSettingsRequest() {
+                showMicrobeadSettings = true
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: LCIgnoredUpdateStore.didChangeNotification)) { _ in

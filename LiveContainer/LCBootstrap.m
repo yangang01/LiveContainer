@@ -2,6 +2,7 @@
 #import "LCMachOUtils.h"
 #import "LCSharedUtils.h"
 #import "../LCOrbit/SDK/LCOrbitBuiltIn.h"
+#import "../LCOrbit/Core/LCOrbitGuestUIKitDiagnostics.h"
 #import "UIKitPrivate.h"
 #import "utils.h"
 
@@ -725,8 +726,12 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         return appError;
     }
 
-    if (!isSideStore && !isLiveProcess) {
-        LCOrbitStartBuiltIn();
+    if (!isSideStore) {
+        if (isLiveProcess) {
+            [LCOrbitGuestUIKitDiagnostics startInLiveProcess];
+        } else {
+            LCOrbitStartBuiltIn();
+        }
     }
 
     // Go!

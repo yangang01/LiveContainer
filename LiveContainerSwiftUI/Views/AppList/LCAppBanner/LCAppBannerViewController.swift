@@ -161,8 +161,8 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             })
         }
 
-        // Multitask Toggle
-        if #available(iOS 16.0, *) {
+        // The microbead settings own the global multitasking mode.
+        if #available(iOS 16.0, *), LCOrbitIsMultitaskingEnabled(), model.appInfo.defaultClassicMode == 0 {
             let shouldLaunchInMultitaskMode = model.shouldLaunchInMultitaskMode
             sectionChildren.append(UIAction(
                 title: shouldLaunchInMultitaskMode ? "lc.appBanner.run".loc : "lc.appBanner.multitask".loc,
