@@ -381,7 +381,6 @@ class AppInfoProvider {
     }
 
     private var keyboardOverlapHeight: CGFloat = 0
-    private var didAutoTuckForLandscape: Bool = false
 
     @objc private func keyboardWillChangeFrame(_ notification: Notification) {
         guard let window = keyWindow,
@@ -410,22 +409,6 @@ class AppInfoProvider {
     @objc private func deviceOrientationDidChange() {
         DispatchQueue.main.async {
             guard self.isVisible else { return }
-            let autoTuck = LCUtils.appGroupUserDefault.bool(forKey: "LCAutoTuckInLandscape")
-            let isLandscape = self.keyWindow?.windowScene?.interfaceOrientation.isLandscape
-                ?? UIDevice.current.orientation.isLandscape
-            if autoTuck && !self.apps.isEmpty && self.activeAppUUID != nil && !self.windowHostingView.isHidden {
-                if isLandscape && !self.isDockHidden {
-                    self.didAutoTuckForLandscape = true
-                    self.hideDockToSide()
-                    return
-                } else if !isLandscape && self.didAutoTuckForLandscape {
-                    self.didAutoTuckForLandscape = false
-                    self.showDockFromHidden()
-                    return
-                }
-            } else if !isLandscape {
-                self.didAutoTuckForLandscape = false
-            }
             self.updateDockFrame()
         }
     }
@@ -779,7 +762,6 @@ class AppInfoProvider {
         controller.view.frame = dragged
         applyNewFrame(CGRect(x: x, y: dragged.minY, width: frame.width, height: frame.height),
                       for: controller, animated: true)
-        scheduleAutoHideAfterSwitchIfNeeded()
     }
 
     func playHaptic(strong: Bool = false) {
@@ -805,15 +787,13 @@ class AppInfoProvider {
     func scheduleAutoHideAfterSwitchIfNeeded() {
         cancelScheduledAutoHide()
         let defaults = LCUtils.appGroupUserDefault
-        guard defaults.bool(forKey: "LCAutoHideDockAfterSwitch") else { return }
-        let mode = defaults.string(forKey: "LCAutoHideDockMode") ?? "tuck"
+        guard defaults.bool(forKey: "LCAutoHideDockAfterSwitch"), !isCollapsed, !isDockHidden else { return }
         let delay = max(0, defaults.double(forKey: "LCAutoHideDockDelay"))
 
         if delay >= 2.0 {
             let hintItem = DispatchWorkItem { [weak self] in
                 guard let self, !self.apps.isEmpty, self.activeAppUUID != nil,
-                      !self.windowHostingView.isHidden, !self.isDockHidden else { return }
-                if mode == "collapse" && self.isCollapsed { return }
+                      !self.windowHostingView.isHidden, !self.isDockHidden, !self.isCollapsed else { return }
                 self.isAutoHideImminent = true
             }
             autoHideHintWorkItem = hintItem
@@ -821,18 +801,12 @@ class AppInfoProvider {
         }
 
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, !self.apps.isEmpty, self.activeAppUUID != nil, !self.windowHostingView.isHidden else { return }
+            guard let self else { return }
             self.isAutoHideImminent = false
-            if mode == "collapse" {
-                if !self.isCollapsed {
-                    self.isCollapsed = true
-                    self.updateDockFrame()
-                }
-            } else {
-                if !self.isDockHidden {
-                    self.hideDockToSide()
-                }
-            }
+            guard !self.apps.isEmpty, self.activeAppUUID != nil, !self.windowHostingView.isHidden,
+                  !self.isDockHidden, !self.isCollapsed else { return }
+            self.isCollapsed = true
+            self.updateDockFrame()
         }
         autoHideWorkItem = workItem
         if delay <= 0.05 {
@@ -906,36 +880,16 @@ class AppInfoProvider {
         }
     }
 
-    @objc public func toggleDockCollapse() {
-        DispatchQueue.main.async {
-            self.isCollapsed.toggle()
-            self.updateDockFrame()
-        }
-    }
-
-    @objc public func toggleDockVisibility() {
-        DispatchQueue.main.async {
-            self.cancelScheduledAutoHide()
-            self.isDockHidden.toggle()
-            self.updateDockFrame()
-        }
+    func toggleDockCollapse() {
+        cancelScheduledAutoHide()
+        isCollapsed.toggle()
+        updateDockFrame()
     }
 
     @objc public func showDockFromHidden() {
         DispatchQueue.main.async {
             self.cancelScheduledAutoHide()
             self.isDockHidden = false
-            self.updateDockFrame()
-            if self.activeAppUUID != nil && !self.windowHostingView.isHidden {
-                self.scheduleAutoHideAfterSwitchIfNeeded()
-            }
-        }
-    }
-
-    @objc public func hideDockToSide() {
-        DispatchQueue.main.async {
-            self.cancelScheduledAutoHide()
-            self.isDockHidden = true
             self.updateDockFrame()
         }
     }
@@ -987,31 +941,37 @@ public struct MultitaskDockSwiftView: View {
         GeometryReader { g in
             VStack(spacing: 8) {
                 if dockManager.isCollapsed {
-                    CollapsedDockView(isHidden: dockManager.isDockHidden)
-                        .onTapGesture(count: 2) {
-                            guard dockManager.apps.count >= 2 else { return }
-                            dockManager.cancelScheduledAutoHide()
-                            dockManager.playHaptic(strong: true)
-                            let _ = dockManager.switchToPreviousApp()
+                    Button {
+                        dockManager.playHaptic()
+                        dockManager.toggleDockCollapse()
+                    } label: {
+                        CollapsedDockView(isHidden: dockManager.isDockHidden)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        if dockManager.apps.count >= 2 {
+                            Button {
+                                dockManager.playHaptic(strong: true)
+                                _ = dockManager.switchToPreviousApp()
+                            } label: {
+                                Label("lc.multitask.previousTask".loc, systemImage: "arrow.left.arrow.right")
+                            }
                         }
-                        .onTapGesture {
-                            dockManager.cancelScheduledAutoHide()
-                            dockManager.playHaptic()
-                            dockManager.toggleDockCollapse()
-                        }
+                    }
                 } else {
                     VStack(spacing: 8) {
-                        CollapseButtonView()
-                            .onTapGesture {
-                                dockManager.cancelScheduledAutoHide()
-                                dockManager.playHaptic()
-                                dockManager.toggleDockCollapse()
-                            }
+                        Button {
+                            dockManager.playHaptic()
+                            dockManager.toggleDockCollapse()
+                        } label: {
+                            CollapseButtonView()
+                        }
+                        .buttonStyle(.plain)
 
                         DockReturnButton()
 
                         if dockManager.shouldScrollIcons {
-                            ScrollView(.vertical, showsIndicators: false) {
+                            ScrollView(.vertical, showsIndicators: true) {
                                 VStack(spacing: 8) {
                                     ForEach(dockManager.apps) { app in
                                         AppIconView(app: app)
@@ -1033,12 +993,15 @@ public struct MultitaskDockSwiftView: View {
             .modifier(DockBackgroundModifier(isHidden: dockManager.isDockHidden))
             .overlay {
                 if dockManager.isDockHidden {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            dockManager.showDockFromHidden()
-                            dockManager.playHaptic()
-                        }
+                    Button {
+                        dockManager.showDockFromHidden()
+                        dockManager.playHaptic()
+                    } label: {
+                        Rectangle()
+                            .fill(Color.clear)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -1158,17 +1121,6 @@ struct CollapsedDockView: View {
                 }
             }
             .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 1)
-        }
-        .overlay(alignment: .topTrailing) {
-            if !dockManager.apps.isEmpty {
-                Text("\(dockManager.apps.count)")
-                    .font(.system(size: max(9, dockManager.adaptiveIconSize * 0.22), weight: .bold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Color.red))
-                    .offset(x: 4, y: -4)
-            }
         }
         .overlay(
             RoundedRectangle(cornerRadius: 8)

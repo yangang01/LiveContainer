@@ -14,8 +14,6 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
     @AppStorage("LCDockWidth", store: LCUtils.appGroupUserDefault) var dockWidth: Double = 80
     @AppStorage("LCAutoHideDockAfterSwitch", store: LCUtils.appGroupUserDefault) var autoHideDockAfterSwitch: Bool = false
-    @AppStorage("LCAutoTuckInLandscape", store: LCUtils.appGroupUserDefault) var autoTuckInLandscape: Bool = false
-    @AppStorage("LCAutoHideDockMode", store: LCUtils.appGroupUserDefault) var autoHideDockMode: String = "tuck"
     @AppStorage("LCAutoHideDockDelay", store: LCUtils.appGroupUserDefault) var autoHideDockDelay: Double = 0
     @AppStorage("LCDockHapticLevel", store: LCUtils.appGroupUserDefault) var dockHapticLevel: String = "light"
     @AppStorage("LCDockSortOrder", store: LCUtils.appGroupUserDefault) var dockSortOrder: String = "launch"
@@ -79,10 +77,6 @@ struct LCMultitaskSettingView: View {
                 .padding(.vertical, 4)
 
 
-                Toggle(isOn: $autoTuckInLandscape) {
-                    Text("lc.settings.autoTuckInLandscape".loc)
-                }
-
                 Picker(selection: $dockSortOrder) {
                     Text("lc.settings.dockSortOrder.launch".loc).tag("launch")
                     Text("lc.settings.dockSortOrder.mru".loc).tag("mru")
@@ -103,13 +97,6 @@ struct LCMultitaskSettingView: View {
                 }
 
                 if autoHideDockAfterSwitch {
-                    Picker(selection: $autoHideDockMode) {
-                        Text("lc.settings.autoHideDockMode.tuck".loc).tag("tuck")
-                        Text("lc.settings.autoHideDockMode.collapse".loc).tag("collapse")
-                    } label: {
-                        Text("lc.settings.autoHideDockMode".loc)
-                    }
-
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("lc.settings.autoHideDockDelay".loc)

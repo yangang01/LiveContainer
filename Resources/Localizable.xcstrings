@@ -19687,6 +19687,13 @@
         }
       }
     },
+    "lc.multitask.previousTask" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Switch to Previous App" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "切回上一个 App" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "切回上一個 App" } }
+      }
+    },
     "lc.multitask.taskCount" : {
       "localizations" : {
         "en" : {
@@ -23211,19 +23218,19 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto-Hide Dock After Switch"
+            "value" : "Auto-Collapse Dock After Switch"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切换应用后自动收起 Dock"
+            "value" : "切换应用后自动折叠 Dock"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "切換 App 後自動收起 Dock"
+            "value" : "切換 App 後自動摺疊 Dock"
           }
         }
       }

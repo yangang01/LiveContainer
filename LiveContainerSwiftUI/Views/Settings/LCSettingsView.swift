@@ -274,7 +274,6 @@ struct LCSettingsView: View {
                         let revision = Bundle.main.object(forInfoDictionaryKey: "LCBuildRevision") as? String ?? "local"
                         let mode = defaults.integer(forKey: "LCMultitaskMode") == 1 ? "native" : "virtual"
                         let autoHide = defaults.bool(forKey: "LCAutoHideDockAfterSwitch")
-                        let autoHideMode = defaults.string(forKey: "LCAutoHideDockMode") ?? "tuck"
                         let autoHideDelay = Int(defaults.double(forKey: "LCAutoHideDockDelay"))
                         let runningTasks: Int
                         if #available(iOS 16.0, *) {
@@ -289,7 +288,7 @@ struct LCSettingsView: View {
                             "OS: \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
                             "Window mode (configured): \(mode)",
                             "Running tasks: \(runningTasks)",
-                            "Dock auto-hide: \(autoHide ? "\(autoHideMode) (\(autoHideDelay)s)" : "off")",
+                            "Dock auto-collapse: \(autoHide ? "\(autoHideDelay)s" : "off")",
                             "Floating return: \(returnStatus)"
                         ].joined(separator: "\n")
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
