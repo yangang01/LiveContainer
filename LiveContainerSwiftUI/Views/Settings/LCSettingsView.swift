@@ -41,6 +41,7 @@ struct LCSettingsView: View {
     @State private var certificateDataFound = false
     @State private var githubTokenInput = ""
     @State private var githubTokenIsSet = LCGitHubTokenStore.isSet
+    @State private var ignoredUpdates = LCIgnoredUpdateStore.allIgnored
     
     @StateObject private var certificateImportAlert = YesNoHelper()
     @StateObject private var certificateImportFromBuiltInSideStoreAlert = YesNoHelper()
@@ -60,8 +61,6 @@ struct LCSettingsView: View {
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
     @AppStorage(LCIconAppearanceMode.legacyStorageKey, store: LCUtils.appGroupUserDefault) var legacyDarkModeIcon = false
-    @AppStorage(LCHomeBackgroundAppearance.light.storageKey, store: LCUtils.appGroupUserDefault) var homeBackgroundLightFile: String = ""
-    @AppStorage(LCHomeBackgroundAppearance.dark.storageKey, store: LCUtils.appGroupUserDefault) var homeBackgroundDarkFile: String = ""
 
     private var iconAppearanceMode: Binding<LCIconAppearanceMode> {
         Binding(
@@ -99,6 +98,23 @@ struct LCSettingsView: View {
     @State private var isViewAppeared = false
     
     let storeName = LCUtils.getStoreName()
+
+    // Settings alerts must be attached to both the root form and the
+    // pushed installation & signing page: an alert bound to a covered
+    // parent view does not present until the user navigates back.
+    private var settingsAlerts: LCSettingsAlertsModifier {
+        LCSettingsAlertsModifier(
+            errorShow: $errorShow,
+            errorInfo: errorInfo,
+            successShow: $successShow,
+            successInfo: successInfo,
+            certificateImportAlert: certificateImportAlert,
+            certificateRemoveAlert: certificateRemoveAlert,
+            certificateImportFromBuiltInSideStoreAlert: certificateImportFromBuiltInSideStoreAlert,
+            certificateImportFileAlert: certificateImportFileAlert,
+            certificateImportPasswordAlert: certificateImportPasswordAlert
+        )
+    }
     
     init() {
         _certificateDataFound = State(initialValue: LCSharedUtils.certificatePassword() != nil)
@@ -108,53 +124,19 @@ struct LCSettingsView: View {
     var body: some View {
         NavigationView {
             Form {
-                // MARK: - Appearance (common toggles stay on the top level)
-                Section{
-                    Toggle(isOn: $dynamicColors) {
-                        Text("lc.settings.dynamicColors".loc)
-                    }
-                    if #available(iOS 18.0, *) {
-                        Picker(selection: iconAppearanceMode) {
-                            ForEach(LCIconAppearanceMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        } label: {
-                            Text("lc.settings.iconAppearance".loc)
-                        }
-                    }
+                // MARK: - Appearance (its own page, everything
+                // expanded there)
+                Section {
                     NavigationLink {
-                        LCHomeBackgroundSettingsView { message in
-                            errorInfo = message
-                            errorShow = true
-                        }
+                        appearanceSettingsPage
                     } label: {
-                        categoryRow(
-                            title: "lc.settings.homeBackground".loc,
-                            summary: homeBackgroundSummary
-                        )
+                        Text("lc.settings.interface".loc)
                     }
-                    if #available(iOS 26.0, *) {
-                        Toggle(isOn: $tabBarMinimizeOnScroll) {
-                            Text("lc.settings.tabBarMinimize".loc)
-                        }
-                    }
-                    NavigationLink {
-                        LCFloatingReturnSettingsView()
-                    } label: {
-                        categoryRow(
-                            title: "lc.floatingReturn.title".loc,
-                            summary: floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
-                        )
-                    }
-
                 } header: {
-                    Text("lc.settings.interface".loc)
-                } footer: {
-                    Text("lc.settings.dynamicColors.desc".loc)
+                    Text("lc.settings.category.appearance".loc)
                 }
 
-                // MARK: - Installation & signing (certificate, signing
-                // options and the GitHub token for repository sources)
+                // MARK: - Installation, sources & updates
                 Section {
                     NavigationLink {
                         installSigningSettingsPage
@@ -164,6 +146,28 @@ struct LCSettingsView: View {
                             summary: installSigningSummary
                         )
                     }
+                    NavigationLink {
+                        githubTokenSettingsPage
+                    } label: {
+                        categoryRow(
+                            title: "lc.settings.githubToken".loc,
+                            summary: githubTokenIsSet
+                                ? "lc.settings.githubToken.set".loc
+                                : "lc.settings.githubToken.notSet".loc
+                        )
+                    }
+                    if !ignoredUpdates.isEmpty {
+                        NavigationLink {
+                            ignoredUpdatesPage
+                        } label: {
+                            categoryRow(
+                                title: "lc.settings.ignoredUpdates".loc,
+                                summary: "\(ignoredUpdates.count)"
+                            )
+                        }
+                    }
+                } header: {
+                    Text("lc.settings.category.installSources".loc)
                 }
 
                 // MARK: - Runtime & containers
@@ -184,6 +188,33 @@ struct LCSettingsView: View {
                             summary: appContainerSummary
                         )
                     }
+                    NavigationLink {
+                        LCFloatingReturnSettingsView()
+                    } label: {
+                        categoryRow(
+                            title: "lc.floatingReturn.title".loc,
+                            summary: floatingReturnAvailability.statusTitle(enabled: floatingReturnEnabled)
+                        )
+                    }
+                    if #available(iOS 16.1, *) {
+                        NavigationLink {
+                            LCMultitaskSettingView()
+                        } label: {
+                            Text("lc.appBanner.multitask".loc)
+                        }
+                    }
+                    if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
+                        NavigationLink {
+                            LCMultiLCManagementView()
+                        } label: {
+                            if sharedModel.multiLCStatus == 0 {
+                                Text("lc.settings.multiLC".loc)
+                            } else if sharedModel.multiLCStatus == 2 {
+                                Text("lc.settings.multiLCIsSecond".loc)
+                            }
+                        }
+                        .disabled(sharedModel.multiLCStatus == 2)
+                    }
                     if sharedModel.multiLCStatus == 2 {
                         NavigationLink {
                             LCJITLessDiagnoseView()
@@ -193,36 +224,6 @@ struct LCSettingsView: View {
                     }
                 } header: {
                     Text("lc.settings.category.runtimeContainer".loc)
-                }
-
-                if #available(iOS 16.1, *) {
-                    Section {
-                        NavigationLink {
-                            LCMultitaskSettingView()
-                        } label: {
-                            Text("lc.appBanner.multitask".loc)
-                        }
-                    } footer: {
-                        Text("lc.settings.multitaskDesc".loc)
-                    }
-                }
-
-                if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
-                    Section{
-                        NavigationLink {
-                            LCMultiLCManagementView()
-                        } label: {
-                            if sharedModel.multiLCStatus == 0 {
-                                Text("lc.settings.multiLC".loc)
-                            } else if sharedModel.multiLCStatus == 2 {
-                                Text("lc.settings.multiLCIsSecond".loc)
-                            }
-
-                        }
-                        .disabled(sharedModel.multiLCStatus == 2)
-                    } footer: {
-                        Text("lc.settings.multiLCDesc".loc)
-                    }
                 }
 
                 // MARK: - Data & storage
@@ -383,73 +384,14 @@ struct LCSettingsView: View {
             }
             .softTopScrollEdge()
             .navigationBarTitle("lc.tabView.settings".loc)
-            .alert("lc.common.error".loc, isPresented: $errorShow){
-            } message: {
-                Text(errorInfo)
-            }
-            .alert("lc.common.success".loc, isPresented: $successShow){
-            } message: {
-                Text(successInfo)
-            }
-            .alert("lc.settings.importCertificate".loc, isPresented: $certificateImportAlert.show) {
-                Button {
-                    certificateImportAlert.close(result: true)
-                } label: {
-                    Text("lc.common.ok".loc)
-                }
-
-                Button("lc.common.cancel".loc, role: .cancel) {
-                    certificateImportAlert.close(result: false)
-                }
-            } message: {
-                Text("lc.settings.importCertificateDesc".loc)
-            }
-            .alert("lc.settings.removeCertificate".loc, isPresented: $certificateRemoveAlert.show) {
-                Button(role: .destructive) {
-                    certificateRemoveAlert.close(result: true)
-                } label: {
-                    Text("lc.common.ok".loc)
-                }
-
-                Button("lc.common.cancel".loc, role: .cancel) {
-                    certificateRemoveAlert.close(result: false)
-                }
-            } message: {
-                Text("lc.settings.removeCertificateDesc".loc)
-            }
-            .alert("lc.settings.importCertFromBuiltinSideStore".loc, isPresented: $certificateImportFromBuiltInSideStoreAlert.show) {
-                Button {
-                    certificateImportFromBuiltInSideStoreAlert.close(result: true)
-                } label: {
-                    Text("lc.common.ok".loc)
-                }
-                Button("lc.common.cancel".loc, role: .cancel) {
-                    certificateImportFromBuiltInSideStoreAlert.close(result: false)
-                }
-            } message: {
-                Text("lc.settings.importCertFromBuiltinSideStoreDesc".loc)
-            }
-            .betterFileImporter(isPresented: $certificateImportFileAlert.show, types: [.p12], multiple: false, callback: { fileUrls in
-                certificateImportFileAlert.close(result: fileUrls[0])
-            }, onDismiss: {
-                certificateImportFileAlert.close(result: nil)
-            })
-            .textFieldAlert(
-                isPresented: $certificateImportPasswordAlert.show,
-                title: "lc.settings.importCertificateInputPassword".loc,
-                text: $certificateImportPasswordAlert.initVal,
-                placeholder: "",
-                action: { newText in
-                    certificateImportPasswordAlert.close(result: newText)
-                },
-                actionCancel: {_ in
-                    certificateImportPasswordAlert.close(result: nil)
-                    certificateImportPasswordAlert.show = false
-                }
-            )
+            .modifier(settingsAlerts)
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .onReceive(NotificationCenter.default.publisher(for: LCIgnoredUpdateStore.didChangeNotification)) { _ in
+            ignoredUpdates = LCIgnoredUpdateStore.allIgnored
+        }
         .onAppear() {
+            ignoredUpdates = LCIgnoredUpdateStore.allIgnored
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }
                 sharedModel.deepLink = nil
@@ -478,20 +420,10 @@ struct LCSettingsView: View {
         }
     }
 
-    private var homeBackgroundSummary: String {
-        if homeBackgroundLightFile.isEmpty && homeBackgroundDarkFile.isEmpty {
-            return "lc.common.none".loc
-        }
-        return "lc.settings.homeBackground.set".loc
-    }
-
-    private var installSigningSummary: String {
-        // The second LiveContainer has no certificate section, so the
-        // GitHub token state is the meaningful summary there.
+    private var installSigningSummary: String? {
+        // The second LiveContainer has no certificate section.
         if sharedModel.multiLCStatus == 2 {
-            return githubTokenIsSet
-                ? "lc.settings.githubToken.set".loc
-                : "lc.settings.githubToken.notSet".loc
+            return nil
         }
         return certificateDataFound
             ? "lc.settings.certificate.imported".loc
@@ -506,6 +438,105 @@ struct LCSettingsView: View {
     }
 
     // MARK: - Installation & signing
+
+    /// Installed app name for a bundle-identifier key, the
+    /// repository name for a GitHub key, else the key itself.
+    private func ignoredUpdateDisplayName(for key: String) -> String {
+        if key.hasPrefix("github:") {
+            return String(key.dropFirst("github:".count))
+        }
+        let installed = sharedModel.apps + sharedModel.hiddenApps + sharedModel.arm32EmuApps
+        return installed.first {
+            $0.bundleIdentifier.lowercased() == key
+        }?.displayName ?? key
+    }
+
+    /// Appearance on its own page: dynamic colors, icon
+    /// appearance, tab bar minimizing, and the home background
+    /// preview and sliders expanded inline.
+    private var appearanceSettingsPage: some View {
+        Form {
+            Section {
+                Toggle(isOn: $dynamicColors) {
+                    Text("lc.settings.dynamicColors".loc)
+                }
+                if #available(iOS 18.0, *) {
+                    Picker(selection: iconAppearanceMode) {
+                        ForEach(LCIconAppearanceMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    } label: {
+                        Text("lc.settings.iconAppearance".loc)
+                    }
+                }
+                if #available(iOS 26.0, *) {
+                    Toggle(isOn: $tabBarMinimizeOnScroll) {
+                        Text("lc.settings.tabBarMinimize".loc)
+                    }
+                }
+            } footer: {
+                Text("lc.settings.dynamicColors.desc".loc)
+            }
+
+            Section {
+                LCHomeBackgroundContentView { message in
+                    errorInfo = message
+                    errorShow = true
+                }
+                .modifier(settingsAlerts)
+            } header: {
+                Text("lc.settings.homeBackground".loc)
+            }
+        }
+        .navigationTitle("lc.settings.interface".loc)
+        .navigationBarTitleDisplayMode(.inline)
+        .background(LCInteractivePopDisabler())
+    }
+
+    /// Ignored updates on their own page: app name, the bundle
+    /// identifier the record is keyed by, and the ignored
+    /// version. Swipe to remove a record.
+    private var ignoredUpdatesPage: some View {
+        Form {
+            Section {
+                ForEach(ignoredUpdates, id: \.key) { entry in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(ignoredUpdateDisplayName(for: entry.key))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(entry.version == LCIgnoredUpdateStore.ignoreAllVersions
+                                 ? "lc.settings.ignoredUpdates.allVersions".loc
+                                 : entry.version)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Text(entry.key.hasPrefix("github:")
+                             ? String(entry.key.dropFirst("github:".count))
+                             : entry.key)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            LCIgnoredUpdateStore.unignore(key: entry.key)
+                        } label: {
+                            Label("lc.common.delete".loc, systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("lc.settings.ignoredUpdates".loc)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            ignoredUpdates = LCIgnoredUpdateStore.allIgnored
+        }
+        .onReceive(NotificationCenter.default.publisher(for: LCIgnoredUpdateStore.didChangeNotification)) { _ in
+            ignoredUpdates = LCIgnoredUpdateStore.allIgnored
+        }
+    }
 
     private var installSigningSettingsPage: some View {
         Form {
@@ -564,7 +595,17 @@ struct LCSettingsView: View {
             } footer: {
                 Text("lc.settings.defaultOverwriteInstallDesc".loc)
             }
+        }
+        .softTopScrollEdge()
+        .navigationTitle("lc.settings.category.installSigning".loc)
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(settingsAlerts)
+    }
 
+    // MARK: - GitHub token
+
+    private var githubTokenSettingsPage: some View {
+        Form {
             Section {
                 if githubTokenIsSet {
                     HStack {
@@ -600,10 +641,36 @@ struct LCSettingsView: View {
             } footer: {
                 Text("lc.settings.githubToken.desc".loc)
             }
+
+            Section {
+                githubTokenStep(1, "lc.settings.githubToken.create.step1".loc)
+                githubTokenStep(2, "lc.settings.githubToken.create.step2".loc)
+                githubTokenStep(3, "lc.settings.githubToken.create.step3".loc)
+                Link(destination: URL(string: "https://github.com/settings/personal-access-tokens/new?name=LiveContainer&description=Read+releases+and+download+IPAs+in+LiveContainer&expires_in=366&contents=read&metadata=read")!) {
+                    Label("lc.settings.githubToken.create.link".loc, systemImage: "arrow.up.forward.square")
+                        .font(.body.weight(.semibold))
+                }
+            } header: {
+                Text("lc.settings.githubToken.create".loc)
+            }
         }
         .softTopScrollEdge()
-        .navigationTitle("lc.settings.category.installSigning".loc)
+        .navigationTitle("lc.settings.githubToken".loc)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func githubTokenStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(Color.white)
+                .frame(width: 22, height: 22)
+                .background(Color.accentColor, in: Circle())
+            Text(text)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
     }
 
     // MARK: - JIT
@@ -946,5 +1013,120 @@ struct LCSettingsView: View {
                 
             }
         }
+    }
+}
+
+// MARK: - Settings alerts
+
+private struct LCSettingsAlertsModifier: ViewModifier {
+    @Binding var errorShow: Bool
+    let errorInfo: String
+    @Binding var successShow: Bool
+    let successInfo: String
+    @ObservedObject var certificateImportAlert: YesNoHelper
+    @ObservedObject var certificateRemoveAlert: YesNoHelper
+    @ObservedObject var certificateImportFromBuiltInSideStoreAlert: YesNoHelper
+    @ObservedObject var certificateImportFileAlert: AlertHelper<URL>
+    @ObservedObject var certificateImportPasswordAlert: InputHelper
+
+    func body(content: Content) -> some View {
+        content
+            .alert("lc.common.error".loc, isPresented: $errorShow){
+            } message: {
+                Text(errorInfo)
+            }
+            .alert("lc.common.success".loc, isPresented: $successShow){
+            } message: {
+                Text(successInfo)
+            }
+            .alert("lc.settings.importCertificate".loc, isPresented: $certificateImportAlert.show) {
+                Button {
+                    certificateImportAlert.close(result: true)
+                } label: {
+                    Text("lc.common.ok".loc)
+                }
+
+                Button("lc.common.cancel".loc, role: .cancel) {
+                    certificateImportAlert.close(result: false)
+                }
+            } message: {
+                Text("lc.settings.importCertificateDesc".loc)
+            }
+            .alert("lc.settings.removeCertificate".loc, isPresented: $certificateRemoveAlert.show) {
+                Button(role: .destructive) {
+                    certificateRemoveAlert.close(result: true)
+                } label: {
+                    Text("lc.common.ok".loc)
+                }
+
+                Button("lc.common.cancel".loc, role: .cancel) {
+                    certificateRemoveAlert.close(result: false)
+                }
+            } message: {
+                Text("lc.settings.removeCertificateDesc".loc)
+            }
+            .alert("lc.settings.importCertFromBuiltinSideStore".loc, isPresented: $certificateImportFromBuiltInSideStoreAlert.show) {
+                Button {
+                    certificateImportFromBuiltInSideStoreAlert.close(result: true)
+                } label: {
+                    Text("lc.common.ok".loc)
+                }
+                Button("lc.common.cancel".loc, role: .cancel) {
+                    certificateImportFromBuiltInSideStoreAlert.close(result: false)
+                }
+            } message: {
+                Text("lc.settings.importCertFromBuiltinSideStoreDesc".loc)
+            }
+            .betterFileImporter(isPresented: $certificateImportFileAlert.show, types: [.p12], multiple: false, callback: { fileUrls in
+                certificateImportFileAlert.close(result: fileUrls[0])
+            }, onDismiss: {
+                certificateImportFileAlert.close(result: nil)
+            })
+            .textFieldAlert(
+                isPresented: $certificateImportPasswordAlert.show,
+                title: "lc.settings.importCertificateInputPassword".loc,
+                text: $certificateImportPasswordAlert.initVal,
+                placeholder: "",
+                action: { newText in
+                    certificateImportPasswordAlert.close(result: newText)
+                },
+                actionCancel: {_ in
+                    certificateImportPasswordAlert.close(result: nil)
+                    certificateImportPasswordAlert.show = false
+                }
+            )
+    }
+}
+
+/// Disables only the iOS 26+ full-screen content swipe-back
+/// gesture while the view is on screen, so horizontal slider
+/// drags (blur/dim) starting mid-screen do not pop the page.
+/// The classic left-edge swipe-back stays enabled. Restored on
+/// disappear.
+private struct LCInteractivePopDisabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UIViewController {
+        UIViewController()
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        DispatchQueue.main.async {
+            Self.setContentPopGestureEnabled(false, for: uiViewController)
+        }
+    }
+
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: ()) {
+        setContentPopGestureEnabled(true, for: uiViewController)
+    }
+
+    private static func setContentPopGestureEnabled(_ enabled: Bool, for viewController: UIViewController) {
+        guard let navigationController = viewController.navigationController else {
+            return
+        }
+        let selector = NSSelectorFromString("interactiveContentPopGestureRecognizer")
+        guard navigationController.responds(to: selector),
+              let gesture = navigationController.perform(selector)?.takeUnretainedValue() as? UIGestureRecognizer else {
+            return
+        }
+        gesture.isEnabled = enabled
     }
 }

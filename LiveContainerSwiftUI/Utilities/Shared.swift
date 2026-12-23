@@ -74,6 +74,10 @@ struct PendingInstall: Equatable {
     var name: String
     var iconURL: URL?
     var bundleId: String?
+    /// relativeBundlePath of the installed copy chosen for
+    /// overwrite, once known. Progress then overlays that app's
+    /// home-screen icon instead of a separate placeholder.
+    var targetFolder: String?
     var phase: Phase = .downloading
     /// Download request not yet picked up by the app list. The
     /// sources tab writes the pending install (with this set) before
@@ -87,6 +91,7 @@ class SharedModel: ObservableObject {
     @Published var selectedTab: LCTabIdentifier = .apps
     @Published var deepLink: URL?
     @Published var pendingInstall: PendingInstall?
+    @Published var updatableSourceAppCount = 0
     
     @Published var isHiddenAppUnlocked = false
     @Published var developerMode = false
@@ -147,6 +152,90 @@ enum LCSourceInstallState {
     /// Installed and already at (or past) the source's latest
     /// version; carries the copy to launch.
     case open(LCAppModel)
+}
+
+/// Per-app ignored update versions, keyed by bundle identifier
+/// (or "github:<normalized repository name>" for GitHub
+/// repository sources, whose bundle identifier is unknown).
+/// Ignoring applies to one version only: a newer release shows
+/// as an update again. Stored in the app-group defaults.
+enum LCIgnoredUpdateStore {
+    private static let defaultsKey = "LCIgnoredUpdateVersions"
+
+    static func key(bundleIdentifier: String) -> String {
+        bundleIdentifier.lowercased()
+    }
+
+    static func key(githubRepositoryName: String) -> String {
+        "github:" + githubRepositoryName.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static var ignored: [String: String] {
+        LCUtils.appGroupUserDefault.dictionary(forKey: defaultsKey) as? [String: String] ?? [:]
+    }
+
+    /// All ignored updates, sorted by key, for the settings list.
+    static var allIgnored: [(key: String, version: String)] {
+        ignored.sorted { $0.key < $1.key }.map { (key: $0.key, version: $0.value) }
+    }
+
+    static func ignoredVersion(key: String) -> String? {
+        ignored[key]
+    }
+
+    /// Once the installed copy reaches or passes the ignored
+    /// version, the record has done its job and is deleted, so
+    /// a later downgrade prompts for that version again.
+    /// Deferred: install-state checks run during view updates.
+    static func clearIfReached(key: String, installedVersions: [String]) {
+        guard let ignoredVersion = ignored[key],
+              ignoredVersion != ignoreAllVersions else { return }
+        let reached = installedVersions.contains { version in
+            guard let result = LCVersionCompare.compare(version, ignoredVersion) else {
+                return false
+            }
+            return result == .orderedSame || result == .orderedDescending
+        }
+        guard reached else { return }
+        DispatchQueue.main.async {
+            unignore(key: key)
+        }
+    }
+
+    /// Stored value meaning every version of the app is ignored,
+    /// not just one release.
+    static let ignoreAllVersions = "*"
+
+    static func isIgnored(key: String, version: String?) -> Bool {
+        guard let stored = ignored[key] else { return false }
+        if stored == ignoreAllVersions { return true }
+        guard let version, !version.isEmpty else { return false }
+        return stored == version
+    }
+
+    static let didChangeNotification = Notification.Name("LCIgnoredUpdateStoreDidChange")
+
+    static func ignore(key: String, version: String) {
+        var dict = ignored
+        dict[key] = version
+        LCUtils.appGroupUserDefault.set(dict, forKey: defaultsKey)
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
+    static func unignore(key: String) {
+        var dict = ignored
+        dict.removeValue(forKey: key)
+        LCUtils.appGroupUserDefault.set(dict, forKey: defaultsKey)
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
+    /// Store key for a source app, whichever identity it has.
+    static func key(bundleIdentifier: String, githubRepositoryName: String?) -> String {
+        if let githubRepositoryName {
+            return key(githubRepositoryName: githubRepositoryName)
+        }
+        return key(bundleIdentifier: bundleIdentifier)
+    }
 }
 
 enum LCVersionCompare {
@@ -364,6 +453,10 @@ extension SharedModel {
         guard !matches.isEmpty || !fallbackMatches.isEmpty else {
             return .install
         }
+        LCIgnoredUpdateStore.clearIfReached(
+            key: LCIgnoredUpdateStore.key(bundleIdentifier: bundleIdentifier),
+            installedVersions: (matches + fallbackMatches).map { $0.version }
+        )
         guard let latestVersion, !latestVersion.isEmpty else {
             return matches.isEmpty ? .install : .update
         }
@@ -385,6 +478,13 @@ extension SharedModel {
             if result == .orderedSame || result == .orderedDescending {
                 return .open(match)
             }
+        }
+        if !matches.isEmpty,
+           LCIgnoredUpdateStore.isIgnored(
+               key: LCIgnoredUpdateStore.key(bundleIdentifier: bundleIdentifier),
+               version: latestVersion
+           ) {
+            return .open(matches[0])
         }
         return matches.isEmpty ? .install : .update
     }
@@ -425,6 +525,10 @@ extension SharedModel {
         guard !matches.isEmpty else {
             return .install
         }
+        LCIgnoredUpdateStore.clearIfReached(
+            key: LCIgnoredUpdateStore.key(githubRepositoryName: repositoryName),
+            installedVersions: matches.map { $0.version }
+        )
         guard let latestVersion, !latestVersion.isEmpty else {
             return .update
         }
@@ -443,6 +547,12 @@ extension SharedModel {
             if result == .orderedSame || result == .orderedDescending {
                 return .open(match)
             }
+        }
+        if LCIgnoredUpdateStore.isIgnored(
+            key: LCIgnoredUpdateStore.key(githubRepositoryName: repositoryName),
+            version: latestVersion
+        ) {
+            return .open(matches[0])
         }
         return .update
     }

@@ -32,6 +32,7 @@ struct LCSourceAppDetailView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) private var dynamicColors = true
     @State private var selectedScreenshotIndex = 0
+    @State private var isUpdateIgnored = false
     @State private var isScreenshotPreviewPresented = false
 
     /// Icon-derived tint (see LCSourceIconColor), fallback
@@ -120,8 +121,25 @@ struct LCSourceAppDetailView: View {
                 iconColor = loaded
             }
         }
+        .onAppear {
+            isUpdateIgnored = LCIgnoredUpdateStore.isIgnored(
+                key: ignoredUpdateKey,
+                version: latestVersion?.version
+            )
+        }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if hasIgnoreActions {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ignoreMenuItems
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+            }
+        }
         .fullScreenCover(isPresented: $isScreenshotPreviewPresented) {
             screenshotPreview
         }
@@ -172,6 +190,56 @@ struct LCSourceAppDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(minHeight: 100)
+    }
+
+    private var ignoredUpdateKey: String {
+        LCIgnoredUpdateStore.key(
+            bundleIdentifier: app.bundleIdentifier,
+            githubRepositoryName: app.githubRepository == nil ? nil : app.name
+        )
+    }
+
+    private var hasIgnoreActions: Bool {
+        guard latestVersion != nil else { return false }
+        if isUpdateIgnored { return true }
+        if case .update = installState { return true }
+        return false
+    }
+
+    /// Ignore this version's update (a newer release still
+    /// shows), ignore every update for the app, or undo a
+    /// previous ignore. Lives in the toolbar more-menu.
+    @ViewBuilder
+    private var ignoreMenuItems: some View {
+        if let latestVersion {
+            if isUpdateIgnored {
+                Button {
+                    LCIgnoredUpdateStore.unignore(key: ignoredUpdateKey)
+                    isUpdateIgnored = false
+                } label: {
+                    Label("lc.sources.unignoreUpdate".loc, systemImage: "bell")
+                }
+            } else {
+                Button {
+                    LCIgnoredUpdateStore.ignore(
+                        key: ignoredUpdateKey,
+                        version: latestVersion.version
+                    )
+                    isUpdateIgnored = true
+                } label: {
+                    Label("lc.sources.ignoreUpdate".loc, systemImage: "bell.slash")
+                }
+                Button {
+                    LCIgnoredUpdateStore.ignore(
+                        key: ignoredUpdateKey,
+                        version: LCIgnoredUpdateStore.ignoreAllVersions
+                    )
+                    isUpdateIgnored = true
+                } label: {
+                    Label("lc.sources.ignoreAppUpdates".loc, systemImage: "bell.slash.fill")
+                }
+            }
+        }
     }
 
     private var actionTitle: String {
@@ -520,3 +588,4 @@ struct LCSourceAppDetailView: View {
         return repoComponents.url
     }
 }
+
