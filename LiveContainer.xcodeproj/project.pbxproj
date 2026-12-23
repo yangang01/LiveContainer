@@ -7,6 +7,29 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		591CF7781036B0F3FA9961E3 /* LCOrbitAutomaticPiP.m in Sources */ = {isa = PBXBuildFile; fileRef = 09087CF0951F5D4819FD9B9D /* LCOrbitAutomaticPiP.m */; };
+		F87144F212C05961A9F084CC /* LCOrbitCore.m in Sources */ = {isa = PBXBuildFile; fileRef = D3EE547BD178B2239A0C42D3 /* LCOrbitCore.m */; };
+		B256EC62E81116073308663A /* LCOrbitEventBus.m in Sources */ = {isa = PBXBuildFile; fileRef = BD7F3A54BFB86CF6DBCBC892 /* LCOrbitEventBus.m */; };
+		AFBEB08F6FC6934592EDBBF5 /* LCOrbitGitHub.m in Sources */ = {isa = PBXBuildFile; fileRef = 4E357845C4EEBA0BE4F0687B /* LCOrbitGitHub.m */; };
+		C636E10F10BE4BCB743D7F61 /* LCOrbitGuestService.m in Sources */ = {isa = PBXBuildFile; fileRef = 7EC1AC4D8F9EB659AA08BD4C /* LCOrbitGuestService.m */; };
+		D11549AB93A321E638B8829B /* LCOrbitGuestUIKitDiagnostics.m in Sources */ = {isa = PBXBuildFile; fileRef = D239F7B57421E8FFCDD5B4D0 /* LCOrbitGuestUIKitDiagnostics.m */; };
+		D2F695DADE1DF139008360DD /* LCOrbitHost.m in Sources */ = {isa = PBXBuildFile; fileRef = 6F8023E2C132C144CA797E3B /* LCOrbitHost.m */; };
+		7F8B297BCDD4F560BDBD1589 /* LCOrbitHostSettings.m in Sources */ = {isa = PBXBuildFile; fileRef = 5524251435702C8E0BD5ACFB /* LCOrbitHostSettings.m */; };
+		F98ABE49606A6579DC472C9C /* LCOrbitLog.m in Sources */ = {isa = PBXBuildFile; fileRef = BCE81DCF3B0958753958043E /* LCOrbitLog.m */; };
+		0D8C38607E7CDFCAE545FAE3 /* LCOrbitLogViewer.m in Sources */ = {isa = PBXBuildFile; fileRef = D800B8026F8E7432302A49A4 /* LCOrbitLogViewer.m */; };
+		AC4170D6764FBF917F9891FD /* LCOrbitMultitask.m in Sources */ = {isa = PBXBuildFile; fileRef = C2871025797F3E60596F4898 /* LCOrbitMultitask.m */; };
+		58C767955525368ACD03F249 /* LCOrbitMultitaskUI.m in Sources */ = {isa = PBXBuildFile; fileRef = E98716DB39410FD3D0101649 /* LCOrbitMultitaskUI.m */; };
+		A63944B1F85C9DF8626EC2A0 /* LCOrbitOverlayManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 1EE6E84BA11BD3B5B4D3DBF4 /* LCOrbitOverlayManager.m */; };
+		A2A0031FF96BCF3F4BCF8916 /* LCOrbitPluginUpdater.m in Sources */ = {isa = PBXBuildFile; fileRef = 3679CBE4189DC347CB8DB8B2 /* LCOrbitPluginUpdater.m */; };
+		C12BC1C6CA10D5443595B587 /* LCOrbitSharedTweaksViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 45E387F71BC8A21455FCE130 /* LCOrbitSharedTweaksViewController.m */; };
+		776BCF394C1186E9F9729A09 /* LCOrbitStorage.m in Sources */ = {isa = PBXBuildFile; fileRef = 18A0B1A14F6DBC2AD13570C3 /* LCOrbitStorage.m */; };
+		C3A45957538013D6EE5DCDAA /* LCOrbitTaskSwitcher.m in Sources */ = {isa = PBXBuildFile; fileRef = 4F3A1A0BCDD6459555DB8AD0 /* LCOrbitTaskSwitcher.m */; };
+		96BEFD35D852DE5512DD4780 /* LCOrbitTweakAudit.m in Sources */ = {isa = PBXBuildFile; fileRef = 2131DD35704AA036DA237065 /* LCOrbitTweakAudit.m */; };
+		50E2BCF02E956BB87264579C /* LCOrbitTweakCenter.m in Sources */ = {isa = PBXBuildFile; fileRef = C9AE447C8E97580BC7191600 /* LCOrbitTweakCenter.m */; };
+		A8FA605F4FDEB3424BCB93A4 /* LCOrbitTweakCenterViews.m in Sources */ = {isa = PBXBuildFile; fileRef = 25978AA4F9205486A4E2B279 /* LCOrbitTweakCenterViews.m */; };
+		964C3548475E9DC9604C747D /* LCOrbitTweakSync.m in Sources */ = {isa = PBXBuildFile; fileRef = 7048910CE9E479CD38ABB46C /* LCOrbitTweakSync.m */; };
+		6BF22F7D1090E147E459AB0F /* LCOrbitUpdateRelease.m in Sources */ = {isa = PBXBuildFile; fileRef = 568D48A93C538CC7AA69097F /* LCOrbitUpdateRelease.m */; };
+		D36563B330E05C1F9E26C83D /* LCFloatingMenu.m in Sources */ = {isa = PBXBuildFile; fileRef = 69043DF7FC6BAD0F273C7435 /* LCFloatingMenu.m */; };
 		173545AF2E2C7913001B3B4C /* SideStoreSupport.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 173545A82E2C7913001B3B4C /* SideStoreSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		17413FBC2D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 17413FB52D9C0BAE00F3F928 /* LiveContainerSwiftUI.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		174140902D9C0E8200F3F928 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 1741403A2D9C0D0000F3F928 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
@@ -28,7 +51,6 @@
 		E1292C0A2DCA43540065E12D /* utils.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA85E2D9D721700CF6989 /* utils.m */; };
 		E1292C0B2DCA43560065E12D /* LCBootstrap.m in Sources */ = {isa = PBXBuildFile; fileRef = 172CA85A2D9D721700CF6989 /* LCBootstrap.m */; };
 		E1292C132DCA46070065E12D /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = E1292C032DCA3C160065E12D /* main.c */; };
-		E1292C142DCA46080065E12D /* LCFloatingReturn.m in Sources */ = {isa = PBXBuildFile; fileRef = E1292C152DCA46080065E12D /* LCFloatingReturn.m */; };
 		E16D95742E1CD2980068EB63 /* LCMachOUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = E16D94DE2E1CC8200068EB63 /* LCMachOUtils.m */; };
 		E16D95752E1CD2B90068EB63 /* LiveContainerShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1292BD62DCA3B660065E12D /* LiveContainerShared.framework */; };
 		E1946AD83041BFF8005CBEDD /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E1946AD63041BFDD005CBEDD /* IOKit.framework */; };
@@ -135,6 +157,29 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		09087CF0951F5D4819FD9B9D /* LCOrbitAutomaticPiP.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitAutomaticPiP.m; path = LCOrbit/Core/LCOrbitAutomaticPiP.m; sourceTree = SOURCE_ROOT; };
+		D3EE547BD178B2239A0C42D3 /* LCOrbitCore.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitCore.m; path = LCOrbit/Core/LCOrbitCore.m; sourceTree = SOURCE_ROOT; };
+		BD7F3A54BFB86CF6DBCBC892 /* LCOrbitEventBus.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitEventBus.m; path = LCOrbit/Core/LCOrbitEventBus.m; sourceTree = SOURCE_ROOT; };
+		4E357845C4EEBA0BE4F0687B /* LCOrbitGitHub.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitGitHub.m; path = LCOrbit/Core/LCOrbitGitHub.m; sourceTree = SOURCE_ROOT; };
+		7EC1AC4D8F9EB659AA08BD4C /* LCOrbitGuestService.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitGuestService.m; path = LCOrbit/Core/LCOrbitGuestService.m; sourceTree = SOURCE_ROOT; };
+		D239F7B57421E8FFCDD5B4D0 /* LCOrbitGuestUIKitDiagnostics.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitGuestUIKitDiagnostics.m; path = LCOrbit/Core/LCOrbitGuestUIKitDiagnostics.m; sourceTree = SOURCE_ROOT; };
+		6F8023E2C132C144CA797E3B /* LCOrbitHost.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitHost.m; path = LCOrbit/Core/LCOrbitHost.m; sourceTree = SOURCE_ROOT; };
+		5524251435702C8E0BD5ACFB /* LCOrbitHostSettings.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitHostSettings.m; path = LCOrbit/Core/LCOrbitHostSettings.m; sourceTree = SOURCE_ROOT; };
+		BCE81DCF3B0958753958043E /* LCOrbitLog.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitLog.m; path = LCOrbit/Core/LCOrbitLog.m; sourceTree = SOURCE_ROOT; };
+		D800B8026F8E7432302A49A4 /* LCOrbitLogViewer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitLogViewer.m; path = LCOrbit/Core/LCOrbitLogViewer.m; sourceTree = SOURCE_ROOT; };
+		C2871025797F3E60596F4898 /* LCOrbitMultitask.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitMultitask.m; path = LCOrbit/Core/LCOrbitMultitask.m; sourceTree = SOURCE_ROOT; };
+		E98716DB39410FD3D0101649 /* LCOrbitMultitaskUI.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitMultitaskUI.m; path = LCOrbit/Core/LCOrbitMultitaskUI.m; sourceTree = SOURCE_ROOT; };
+		1EE6E84BA11BD3B5B4D3DBF4 /* LCOrbitOverlayManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitOverlayManager.m; path = LCOrbit/Core/LCOrbitOverlayManager.m; sourceTree = SOURCE_ROOT; };
+		3679CBE4189DC347CB8DB8B2 /* LCOrbitPluginUpdater.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitPluginUpdater.m; path = LCOrbit/Core/LCOrbitPluginUpdater.m; sourceTree = SOURCE_ROOT; };
+		45E387F71BC8A21455FCE130 /* LCOrbitSharedTweaksViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitSharedTweaksViewController.m; path = LCOrbit/Core/LCOrbitSharedTweaksViewController.m; sourceTree = SOURCE_ROOT; };
+		18A0B1A14F6DBC2AD13570C3 /* LCOrbitStorage.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitStorage.m; path = LCOrbit/Core/LCOrbitStorage.m; sourceTree = SOURCE_ROOT; };
+		4F3A1A0BCDD6459555DB8AD0 /* LCOrbitTaskSwitcher.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitTaskSwitcher.m; path = LCOrbit/Core/LCOrbitTaskSwitcher.m; sourceTree = SOURCE_ROOT; };
+		2131DD35704AA036DA237065 /* LCOrbitTweakAudit.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitTweakAudit.m; path = LCOrbit/Core/LCOrbitTweakAudit.m; sourceTree = SOURCE_ROOT; };
+		C9AE447C8E97580BC7191600 /* LCOrbitTweakCenter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitTweakCenter.m; path = LCOrbit/Core/LCOrbitTweakCenter.m; sourceTree = SOURCE_ROOT; };
+		25978AA4F9205486A4E2B279 /* LCOrbitTweakCenterViews.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitTweakCenterViews.m; path = LCOrbit/Core/LCOrbitTweakCenterViews.m; sourceTree = SOURCE_ROOT; };
+		7048910CE9E479CD38ABB46C /* LCOrbitTweakSync.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitTweakSync.m; path = LCOrbit/Core/LCOrbitTweakSync.m; sourceTree = SOURCE_ROOT; };
+		568D48A93C538CC7AA69097F /* LCOrbitUpdateRelease.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCOrbitUpdateRelease.m; path = LCOrbit/Core/LCOrbitUpdateRelease.m; sourceTree = SOURCE_ROOT; };
+		69043DF7FC6BAD0F273C7435 /* LCFloatingMenu.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = LCFloatingMenu.m; path = LCFloatingMenu/LCFloatingMenu.m; sourceTree = SOURCE_ROOT; };
 		172978E8302EAF07004A3E78 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		172CA8542D9D721700CF6989 /* dyld_bypass_validation.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = dyld_bypass_validation.m; sourceTree = "<group>"; };
 		172CA8552D9D721700CF6989 /* FoundationPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FoundationPrivate.h; sourceTree = "<group>"; };
@@ -143,8 +188,6 @@
 		172CA8582D9D721700CF6989 /* Localization.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Localization.h; sourceTree = "<group>"; };
 		172CA8592D9D721700CF6989 /* Localization.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Localization.m; sourceTree = "<group>"; };
 		172CA85A2D9D721700CF6989 /* LCBootstrap.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCBootstrap.m; sourceTree = "<group>"; };
-		E1292C152DCA46080065E12D /* LCFloatingReturn.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LCFloatingReturn.m; sourceTree = "<group>"; };
-		E1292C162DCA46080065E12D /* LCFloatingReturn.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LCFloatingReturn.h; sourceTree = "<group>"; };
 		172CA85C2D9D721700CF6989 /* UIKitPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = UIKitPrivate.h; sourceTree = "<group>"; };
 		172CA85D2D9D721700CF6989 /* utils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = utils.h; sourceTree = "<group>"; };
 		172CA85E2D9D721700CF6989 /* utils.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = utils.m; sourceTree = "<group>"; };
@@ -375,8 +418,29 @@
 				172CA8582D9D721700CF6989 /* Localization.h */,
 				172CA8592D9D721700CF6989 /* Localization.m */,
 				172CA85A2D9D721700CF6989 /* LCBootstrap.m */,
-				E1292C152DCA46080065E12D /* LCFloatingReturn.m */,
-				E1292C162DCA46080065E12D /* LCFloatingReturn.h */,
+				09087CF0951F5D4819FD9B9D /* LCOrbitAutomaticPiP.m */,
+				D3EE547BD178B2239A0C42D3 /* LCOrbitCore.m */,
+				BD7F3A54BFB86CF6DBCBC892 /* LCOrbitEventBus.m */,
+				4E357845C4EEBA0BE4F0687B /* LCOrbitGitHub.m */,
+				7EC1AC4D8F9EB659AA08BD4C /* LCOrbitGuestService.m */,
+				D239F7B57421E8FFCDD5B4D0 /* LCOrbitGuestUIKitDiagnostics.m */,
+				6F8023E2C132C144CA797E3B /* LCOrbitHost.m */,
+				5524251435702C8E0BD5ACFB /* LCOrbitHostSettings.m */,
+				BCE81DCF3B0958753958043E /* LCOrbitLog.m */,
+				D800B8026F8E7432302A49A4 /* LCOrbitLogViewer.m */,
+				C2871025797F3E60596F4898 /* LCOrbitMultitask.m */,
+				E98716DB39410FD3D0101649 /* LCOrbitMultitaskUI.m */,
+				1EE6E84BA11BD3B5B4D3DBF4 /* LCOrbitOverlayManager.m */,
+				3679CBE4189DC347CB8DB8B2 /* LCOrbitPluginUpdater.m */,
+				45E387F71BC8A21455FCE130 /* LCOrbitSharedTweaksViewController.m */,
+				18A0B1A14F6DBC2AD13570C3 /* LCOrbitStorage.m */,
+				4F3A1A0BCDD6459555DB8AD0 /* LCOrbitTaskSwitcher.m */,
+				2131DD35704AA036DA237065 /* LCOrbitTweakAudit.m */,
+				C9AE447C8E97580BC7191600 /* LCOrbitTweakCenter.m */,
+				25978AA4F9205486A4E2B279 /* LCOrbitTweakCenterViews.m */,
+				7048910CE9E479CD38ABB46C /* LCOrbitTweakSync.m */,
+				568D48A93C538CC7AA69097F /* LCOrbitUpdateRelease.m */,
+				69043DF7FC6BAD0F273C7435 /* LCFloatingMenu.m */,
 				172CA85C2D9D721700CF6989 /* UIKitPrivate.h */,
 				172CA85D2D9D721700CF6989 /* utils.h */,
 				172CA85E2D9D721700CF6989 /* utils.m */,
@@ -929,7 +993,29 @@
 				E16D95742E1CD2980068EB63 /* LCMachOUtils.m in Sources */,
 				E1292C082DCA434F0065E12D /* LCSharedUtils.m in Sources */,
 				E1292C0B2DCA43560065E12D /* LCBootstrap.m in Sources */,
-				E1292C142DCA46080065E12D /* LCFloatingReturn.m in Sources */,
+				591CF7781036B0F3FA9961E3 /* LCOrbitAutomaticPiP.m in Sources */,
+				F87144F212C05961A9F084CC /* LCOrbitCore.m in Sources */,
+				B256EC62E81116073308663A /* LCOrbitEventBus.m in Sources */,
+				AFBEB08F6FC6934592EDBBF5 /* LCOrbitGitHub.m in Sources */,
+				C636E10F10BE4BCB743D7F61 /* LCOrbitGuestService.m in Sources */,
+				D11549AB93A321E638B8829B /* LCOrbitGuestUIKitDiagnostics.m in Sources */,
+				D2F695DADE1DF139008360DD /* LCOrbitHost.m in Sources */,
+				7F8B297BCDD4F560BDBD1589 /* LCOrbitHostSettings.m in Sources */,
+				F98ABE49606A6579DC472C9C /* LCOrbitLog.m in Sources */,
+				0D8C38607E7CDFCAE545FAE3 /* LCOrbitLogViewer.m in Sources */,
+				AC4170D6764FBF917F9891FD /* LCOrbitMultitask.m in Sources */,
+				58C767955525368ACD03F249 /* LCOrbitMultitaskUI.m in Sources */,
+				A63944B1F85C9DF8626EC2A0 /* LCOrbitOverlayManager.m in Sources */,
+				A2A0031FF96BCF3F4BCF8916 /* LCOrbitPluginUpdater.m in Sources */,
+				C12BC1C6CA10D5443595B587 /* LCOrbitSharedTweaksViewController.m in Sources */,
+				776BCF394C1186E9F9729A09 /* LCOrbitStorage.m in Sources */,
+				C3A45957538013D6EE5DCDAA /* LCOrbitTaskSwitcher.m in Sources */,
+				96BEFD35D852DE5512DD4780 /* LCOrbitTweakAudit.m in Sources */,
+				50E2BCF02E956BB87264579C /* LCOrbitTweakCenter.m in Sources */,
+				A8FA605F4FDEB3424BCB93A4 /* LCOrbitTweakCenterViews.m in Sources */,
+				964C3548475E9DC9604C747D /* LCOrbitTweakSync.m in Sources */,
+				6BF22F7D1090E147E459AB0F /* LCOrbitUpdateRelease.m in Sources */,
+				D36563B330E05C1F9E26C83D /* LCFloatingMenu.m in Sources */,
 				E1292C0A2DCA43540065E12D /* utils.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

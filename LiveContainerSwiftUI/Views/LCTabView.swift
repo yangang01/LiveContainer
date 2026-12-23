@@ -52,7 +52,14 @@ struct LCTabView: View {
                 .tag(LCTabIdentifier.settings)
         }
         .tabBarMinimizeOnScroll(tabBarMinimizeOnScroll)
-        .overlay { LCFloatingReturnHostOverlay() }
+        .onReceive(NotificationCenter.default.publisher(for: .lcMicrobeadSettingsRequested)) { _ in
+            sharedModel.selectedTab = .settings
+        }
+        .onAppear {
+            if LCOrbitHasPendingSettingsRequest() {
+                sharedModel.selectedTab = .settings
+            }
+        }
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {

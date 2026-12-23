@@ -38,6 +38,7 @@ struct LCSettingsView: View {
     @State var successShow = false
     @State var successInfo = ""
 
+    @State private var showMicrobeadSettings = false
     @State private var certificateDataFound = false
     @State private var githubTokenInput = ""
     @State private var githubTokenIsSet = LCGitHubTokenStore.isSet
@@ -56,7 +57,6 @@ struct LCSettingsView: View {
     @AppStorage("LCDefaultOverwriteInstall", store: LCUtils.appGroupUserDefault) var defaultOverwriteInstall = false
     @AppStorage("LCStrictHiding", store: LCUtils.appGroupUserDefault) var strictHiding = false
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) var dynamicColors = true
-    @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault) var floatingReturnEnabled = true
     @AppStorage(LCIconAppearanceMode.storageKey, store: LCUtils.appGroupUserDefault) var iconAppearanceModeRaw: String = ""
     @AppStorage(LCIconAppearanceMode.legacyStorageKey, store: LCUtils.appGroupUserDefault) var legacyDarkModeIcon = false
 
@@ -186,15 +186,14 @@ struct LCSettingsView: View {
                             summary: appContainerSummary
                         )
                     }
-                    NavigationLink {
-                        LCFloatingReturnSettingsView()
-                    } label: {
-                        categoryRow(
-                            title: "lc.floatingReturn.title".loc,
-                            summary: floatingReturnEnabled
-                                ? "lc.floatingReturn.on".loc
-                                : "lc.floatingReturn.off".loc
-                        )
+                    if #available(iOS 16.0, *) {
+                        NavigationLink(isActive: $showMicrobeadSettings) {
+                            LCMicrobeadSettingsView()
+                                .navigationTitle("微珠设置")
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            Text("微珠设置")
+                        }
                     }
                     if #available(iOS 16.1, *) {
                         NavigationLink {
@@ -349,10 +348,21 @@ struct LCSettingsView: View {
             .modifier(settingsAlerts)
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .onReceive(NotificationCenter.default.publisher(for: .lcMicrobeadSettingsRequested)) { _ in
+            if LCOrbitConsumeSettingsRequest() { showMicrobeadSettings = true }
+        }
+        .onChange(of: sharedModel.selectedTab) { tab in
+            if tab == .settings && LCOrbitHasPendingSettingsRequest() {
+                if LCOrbitConsumeSettingsRequest() { showMicrobeadSettings = true }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: LCIgnoredUpdateStore.didChangeNotification)) { _ in
             ignoredUpdates = LCIgnoredUpdateStore.allIgnored
         }
         .onAppear() {
+            if sharedModel.selectedTab == .settings && LCOrbitConsumeSettingsRequest() {
+                showMicrobeadSettings = true
+            }
             ignoredUpdates = LCIgnoredUpdateStore.allIgnored
             if !isViewAppeared {
                 guard sharedModel.selectedTab == .settings, let link = sharedModel.deepLink else { return }

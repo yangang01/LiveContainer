@@ -447,7 +447,7 @@ class AppInfoProvider {
     }
     
     @objc public func showDock() {
-        guard isDockEnabled() else { return }
+        guard !LCOrbitUsesBuiltInSwitcher(), isDockEnabled() else { return }
         guard !isVisible, let hostingController = hostingController else { return }
         
         guard let keyWindow = self.keyWindow else { return }
@@ -748,6 +748,7 @@ class AppInfoProvider {
     
     // Toggle dock hide/show state
     @objc public func toggleDockVisibility() {
+        guard !LCOrbitUsesBuiltInSwitcher() else { return }
         DispatchQueue.main.async {
             self.isDockHidden.toggle()
             self.updateDockFrame()
@@ -755,6 +756,7 @@ class AppInfoProvider {
     }
     
     @objc public func showDockFromHidden() {
+        guard !LCOrbitUsesBuiltInSwitcher() else { return }
         DispatchQueue.main.async {
             self.isDockHidden = false
             self.updateDockFrame()
@@ -772,6 +774,7 @@ class AppInfoProvider {
     
     // Add edge gesture recognition areas when dock is hidden
     private func setupEdgeGestureRecognizers() {
+        guard !LCOrbitUsesBuiltInSwitcher() else { return }
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let keyWindow = windowScene.windows.first else { return }
         
