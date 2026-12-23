@@ -172,6 +172,12 @@ static void FMEndPreferenceSnapshot(void) {
 }
 static NSDictionary *GuestInfo(void) { return [LCOrbitHost guestInfo]; }
 static BOOL FMHostUI(void) { return [LCOrbitHost isHostUI]; }
+static NSString *FMGuestPresentation(void) {
+    if (GuestInfo()) return @"classic-guest";
+    if ([LCOrbitMultitask activeWindow]) return @"multitask-guest";
+    return nil;
+}
+
 static NSString *GuestID(void) { return [LCOrbitHost guestIdentifier]; }
 static NSString *FMAppKey(NSDictionary *app) { return app[@"identity"] ?: app[@"path"] ?: @""; }
 static NSString *FMAppStatus(NSDictionary *app,BOOL current) {
@@ -510,7 +516,7 @@ static NSArray<NSDictionary *> *FMOrbStyleOptions(void) {
         @{@"key":@"orbSnapDamping",@"title":@"吸边回弹阻尼",@"min":@(0.65),@"max":@(1),@"default":@(0.78),@"unit":@"%",@"step":@(0.01)},
         // How long the bead rests before it fades, and how faint it gets (the dock's ranges).
         @{@"key":@"fadeDelay",@"title":@"停手多久后淡化",@"min":@(2),@"max":@(15),@"default":@(5),@"unit":@"秒",@"step":@(1)},
-        @{@"key":@"fadedOpacity",@"title":@"淡化后的透明度",@"min":@(0.05),@"max":@(0.6),@"default":@(0.2),@"unit":@"%",@"step":@(0.05)},
+        @{@"key":@"fadedOpacity",@"title":@"淡化后的透明度",@"min":@(0.35),@"max":@(0.6),@"default":@(0.35),@"unit":@"%",@"step":@(0.05)},
     ]; });
     return options;
 }
@@ -1609,6 +1615,8 @@ static void FMApplyNavigationTheme(UINavigationController *navigation) {
     navigation.navigationBar.tintColor = UIColor.systemBlueColor;
     UINavigationBarAppearance *standard = [UINavigationBarAppearance new];
     [standard configureWithDefaultBackground];
+    standard.backgroundEffect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+    standard.backgroundColor = UIColor.clearColor;
     UINavigationBarAppearance *scrollEdge = [UINavigationBarAppearance new];
     [scrollEdge configureWithTransparentBackground];
     navigation.navigationBar.standardAppearance = standard;
@@ -2025,6 +2033,7 @@ static void FMPopItems(NSArray<NSDictionary *> *items,NSArray<UIView *> *divider
 @property(nonatomic,strong) UIView *orbPreviewHost;
 @property(nonatomic,weak) UIView *dimensionsPreview;
 @property(nonatomic,strong) UINavigationController *settingsNavigation;
+@property(nonatomic,copy) UIViewController *(^makeWindowSettings)(void);
 @property(nonatomic,strong) CAEmitterLayer *snowEmitterLayer;
 @property(nonatomic,weak) UIWindow *previousKeyWindow;
 @property(nonatomic,assign) UIUserInterfaceStyle lastSystemStyle;
@@ -2054,6 +2063,7 @@ static void FMPopItems(NSArray<NSDictionary *> *items,NSArray<UIView *> *divider
 + (instancetype)shared;
 - (void)installIfPossible;
 - (void)installIfPossibleInScene:(nullable UIWindowScene *)scene;
+- (NSString *)ensureGuestOrbVisible;
 - (void)checkOrbUpdateIfNeeded;
 - (void)syncAutomaticUpdateTimer;
 - (void)applyOrbUpdateIndicator;
@@ -2210,6 +2220,12 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     FMStyleScene=scene;
     [self observeAppearanceInScene:scene];
     if(self.window) {
+        if (self.window.hidden) self.window.hidden = NO;
+        if (!self.settingsNavigation && !self.settingsWindow && !self.isOpen &&
+            [LCOrbitMultitask shouldShowFloatingMenu] &&
+            (self.orb.superview != self.overlayView || self.overlayView.hidden)) {
+            [self draw];
+        }
         CGRect nextFrame=scene.coordinateSpace.bounds;
         if(!CGRectEqualToRect(self.window.frame,nextFrame)) {
             [self.orbitContext.overlays updateFrame];
@@ -2583,7 +2599,8 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
 }
 
 - (void)scheduleOrbFade {
-    [self.orbFadeTimer invalidate];
+    [self cancelOrbFade];
+    if (FMGuestPresentation()) return;
     BOOL redEnabled=BoolPref(@"autoCheckUpdate",YES) && BoolPref(@"redBreathingLight",YES);
     BOOL redPulse=redEnabled && self.orbUpdateAvailable;
     if(!BoolPref(@"idleFade",YES) || redPulse) return;
@@ -2598,6 +2615,7 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     self.orbFadeTimer=nil;
 }
 - (void)fadeOrb {
+    if (FMGuestPresentation()) return;
     BOOL redEnabled=BoolPref(@"autoCheckUpdate",YES) && BoolPref(@"redBreathingLight",YES);
     BOOL redPulse=redEnabled && self.orbUpdateAvailable;
     if(_morphActive || self.isOpen || !self.orb || self.orbFaded || redPulse) return;
@@ -2608,7 +2626,7 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
         self.orbUpdateLine.alpha=1;
     }
     [UIView animateWithDuration:0.45 delay:0 options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionAllowUserInteraction animations:^{
-        self.orb.alpha=FMOrbStyleValue(@"fadedOpacity");
+        self.orb.alpha=MIN(self.orbNormalAlpha, FMOrbStyleValue(@"fadedOpacity"));
     } completion:nil];
 }
 - (void)wakeOrb {
@@ -2668,7 +2686,8 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
         FloatPref(@"idleAlpha",.72);
     self.orbNormalAlpha=Clamp(alpha,.25,1);
     self.orbFaded=NO;
-    button.alpha=self.isOpen?0:(redPulse?1:self.orbNormalAlpha);
+    CGFloat visibleAlpha = FMGuestPresentation() ? MAX(.65, self.orbNormalAlpha) : self.orbNormalAlpha;
+    button.alpha=self.isOpen?0:(redPulse?1:visibleAlpha);
     button.userInteractionEnabled=!self.isOpen;
     button.accessibilityElementsHidden=self.isOpen;
     button.accessibilityLabel=@"LC 悬浮菜单";
@@ -2738,6 +2757,51 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
         [self.overlayView bringSubviewToFront:self.orb];
     }
     } @finally { FMEndPreferenceSnapshot(); }
+}
+
+- (NSString *)ensureGuestOrbVisible {
+    if (self.settingsNavigation || self.settingsWindow) return @"settings-open";
+    if (_isPanning || _morphActive) return @"transition";
+    if (!self.window) return [self foregroundScene] ? @"overlay-unmounted" : @"waiting-for-scene";
+    if (self.window.windowScene.activationState != UISceneActivationStateForegroundActive)
+        return @"waiting-for-scene";
+    if (self.overlayView.window != self.window) return @"overlay-detached";
+    if (![LCOrbitMultitask shouldShowFloatingMenu]) return @"module-hidden";
+
+    [self cancelOrbFade];
+    NSString *reason = nil;
+    if (self.window.hidden || self.overlayView.hidden) {
+        self.window.hidden = NO;
+        [self.orbitContext.overlays setModule:@"FloatingMenu" visible:YES];
+        reason = @"overlay-hidden";
+    }
+    if (self.isOpen && self.panel.window == self.window && !self.panel.hidden) {
+        if (reason) [LCOrbitLog appendEvent:@"microbead-recovered"
+            details:@{@"mode":FMGuestPresentation() ?: @"unknown", @"reason":reason} kind:@"runtime"];
+        return @"menu-open";
+    }
+    BOOL buttonMissing = self.orb.superview != self.overlayView || self.orb.hidden ||
+        CGRectIsEmpty(CGRectIntersection(self.orb.frame, self.overlayView.bounds));
+    if (buttonMissing || self.isOpen) {
+        self.isOpen = NO;
+        [self draw];
+        reason = reason ?: @"button-missing";
+    }
+    if (self.orb.superview != self.overlayView || self.orb.hidden ||
+        CGRectIsEmpty(CGRectIntersection(self.orb.frame, self.overlayView.bounds)))
+        return @"button-unavailable";
+
+    self.orbFaded = NO;
+    if (self.orb.alpha < .65 || !self.orb.userInteractionEnabled) {
+        [self.orb.layer removeAllAnimations];
+        self.orb.alpha = MAX(.65, self.orbNormalAlpha);
+        self.orb.userInteractionEnabled = YES;
+        self.orb.accessibilityElementsHidden = NO;
+        reason = reason ?: @"button-faded-or-disabled";
+    }
+    if (reason) [LCOrbitLog appendEvent:@"microbead-recovered"
+        details:@{@"mode":FMGuestPresentation() ?: @"unknown", @"reason":reason} kind:@"runtime"];
+    return @"visible";
 }
 
 static CGFloat FMDropletPullDistance(CGFloat inward,CGFloat scale) {
@@ -5083,6 +5147,11 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
                     [self settingSlider:s title:@"距底部距离" key:@"adaptiveDockBottomGap" min:0 max:80 def:4 tag:112];
                 }
             }
+            if (self.makeWindowSettings) {
+                [self spacer:s size:8];
+                [self addRow:FMSettingsNavigationRow(@"窗口行为",nil,self,@selector(openWindowSettings))
+                      height:48 to:s];
+            }
             [self spacer:s size:14];
             if(!FMHostUI()) [self note:@"请在 LiveContainer 的微珠设置中调整多任务。" in:s];
         }
@@ -5113,6 +5182,7 @@ static void FMDrawAppIcon(UIView *box,NSDictionary *app,CGFloat size,BOOL curren
         [self perAppPage:s];
     } else {
         [self section:@"分开查看日志" sub:nil in:s];
+        [self note:@"微珠运行日志记录经典 Guest 或多任务 Guest 的浮层挂载、可见状态和自动恢复原因。" in:s];
         [self addRow:[self rowForTitle:@"微珠运行日志" icon:@"doc.text.magnifyingglass" height:54 action:@selector(openMenuLogs)] height:54 to:s];
         [self addRow:[self rowForTitle:@"Tweak 加载日志" icon:@"externaldrive.badge.checkmark" height:54 action:@selector(openTweakLogs)] height:54 to:s];
         UILabel *hint=[self label:@"两类日志分别查看、刷新、导出和清空。Tweak 日志为已加载状态审计，无法回溯插件启动前的系统 NSLog。" size:12 weight:UIFontWeightRegular];
@@ -5743,6 +5813,13 @@ static UIImage *FMCreateWinterSnowImage(FMSnowflakeStyle style) {
         sub:@"日间与夜间分别选择颜色，菜单会自动生成配套颜色。" in:s];
     [self customThemeColorRow:s title:@"日间主题色" dark:NO];
     [self customThemeColorRow:s title:@"夜间主题色" dark:YES];
+}
+- (void)openWindowSettings {
+    if (!self.makeWindowSettings || !self.settingsNavigation) return;
+    UIViewController *controller = self.makeWindowSettings();
+    controller.title = @"窗口行为";
+    controller.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    [self.settingsNavigation pushViewController:controller animated:YES];
 }
 - (void)openDock {
     FMDockSettingsController *controller=[FMDockSettingsController new];
@@ -6831,10 +6908,12 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     [NSLayoutConstraint activateConstraints:@[
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
     self.contentScroll=scroll;
+    [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeTop];
+    [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeBottom];
     [self rebuild];
 }
 - (UIControl *)navigationRow:(NSString *)name subtitle:(NSString *)subtitle action:(SEL)action {
@@ -7183,10 +7262,12 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     [NSLayoutConstraint activateConstraints:@[
         [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
     self.contentScroll=scroll;
+    [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeTop];
+    [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeBottom];
     [self rebuild];
 }
 - (BOOL)isGitHubPageVisible {
@@ -7621,7 +7702,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     _openHeight=opened;
     // Read once here: every frame of a spring needs them.
     _idleAlpha=Clamp(FloatPref(@"idleAlpha",.72),.25,1);
-    _fadedAlpha=FMOrbStyleValue(@"fadedOpacity");
+    _fadedAlpha=MIN(_idleAlpha, FMOrbStyleValue(@"fadedOpacity"));
     FMEndPreferenceSnapshot();
 }
 - (void)syncHeight {
@@ -8095,6 +8176,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     self.preview=preview;
     self.stateControl=state;
     self.scroll=scroll;
+    [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeBottom];
     [self rebuild];
 }
 // The card may take about half of the room, so the options stay in reach on a small phone.
@@ -8573,10 +8655,53 @@ static UIView *FMDockCard(UIStackView *rows) {
 @property(nonatomic,strong) id configurationObserver;
 @property(nonatomic,strong) id configurationFailureObserver;
 @property(nonatomic,strong) NSTimer *mountRetryTimer;
+@property(nonatomic,strong) NSTimer *guestVisibilityTimer;
+@property(nonatomic,copy) NSString *lastGuestVisibility;
 @property(nonatomic,weak) UIWindowScene *mountRetryScene;
 @property(nonatomic,assign) NSUInteger mountRetriesRemaining;
 @end
 @implementation LCFloatingMenuModule
+- (void)stopGuestVisibilityChecks {
+    [self.guestVisibilityTimer invalidate];
+    self.guestVisibilityTimer = nil;
+    self.lastGuestVisibility = nil;
+}
+
+- (void)checkGuestVisibility {
+    NSString *mode = FMGuestPresentation();
+    if (!mode || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
+        [self stopGuestVisibilityChecks];
+        return;
+    }
+
+    FMManager *manager = [FMManager shared];
+    UIViewController *task = [LCOrbitMultitask activeWindow];
+    UIWindowScene *target = task.viewIfLoaded.window.windowScene;
+    if (!manager.window || manager.overlayView.window != manager.window ||
+        (target && target.activationState == UISceneActivationStateForegroundActive &&
+         manager.window.windowScene != target)) {
+        [self mountOverlayInScene:target];
+    }
+    NSString *state = [manager ensureGuestOrbVisible];
+    if (![state isEqualToString:@"transition"]) {
+        NSString *signature = [NSString stringWithFormat:@"%@:%@",mode,state];
+        if (![signature isEqualToString:self.lastGuestVisibility]) {
+            self.lastGuestVisibility = signature;
+            [LCOrbitLog appendEvent:@"microbead-visibility"
+                details:@{@"mode":mode, @"state":state} kind:@"runtime"];
+        }
+    }
+
+    if (self.guestVisibilityTimer) return;
+    __weak typeof(self) weakSelf = self;
+    self.guestVisibilityTimer = [NSTimer timerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) {
+        typeof(self) owner = weakSelf;
+        if (owner) [owner checkGuestVisibility];
+        else [timer invalidate];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.guestVisibilityTimer forMode:NSRunLoopCommonModes];
+}
+
 - (void)stopMountRetries {
     [self.mountRetryTimer invalidate];
     self.mountRetryTimer = nil;
@@ -8639,6 +8764,7 @@ static UIView *FMDockCard(UIStackView *rows) {
                 UIViewController *task = [LCOrbitMultitask activeWindow];
                 [weakSelf mountOverlayInScene:task.viewIfLoaded.window.windowScene];
                 [manager showMultitaskMenuExpanded:[note.userInfo[@"expanded"] boolValue]];
+                [weakSelf checkGuestVisibility];
             }];
         self.configurationObserver=[NSNotificationCenter.defaultCenter addObserverForName:LCOrbitMultitaskConfigurationChangedNotification
             object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -8667,6 +8793,7 @@ static UIView *FMDockCard(UIStackView *rows) {
         [LCOrbitTweakAudit captureSnapshot];
     });
     [self mountOverlayInScene:nil];
+    [self checkGuestVisibility];
     if(hostUI) {
         [[FMManager shared] checkAutoLaunchLastAppIfNeeded];
     } else {
@@ -8680,6 +8807,7 @@ static UIView *FMDockCard(UIStackView *rows) {
        [event isEqualToString:UISceneWillDeactivateNotification]) {
         if (!scene || scene == manager.window.windowScene || scene == self.mountRetryScene) {
             [self stopMountRetries];
+            [self stopGuestVisibilityChecks];
             self.mountRetriesRemaining = 6;
         }
         UIApplication.sharedApplication.idleTimerDisabled=NO;
@@ -8716,9 +8844,14 @@ static UIView *FMDockCard(UIStackView *rows) {
     BOOL windowReady = [event isEqualToString:UIWindowDidBecomeKeyNotification] ||
         [event isEqualToString:UISceneDidActivateNotification];
     [self mountOverlayInScene:windowReady ? scene : nil];
+    if (windowReady || [event isEqualToString:UIApplicationDidBecomeActiveNotification]) {
+        [manager wakeOrb];
+        [self checkGuestVisibility];
+    }
 }
 - (void)orbitWillStop {
     [self stopMountRetries];
+    [self stopGuestVisibilityChecks];
     if(self.configurationFailureObserver) {
         [NSNotificationCenter.defaultCenter removeObserver:self.configurationFailureObserver];
         self.configurationFailureObserver=nil;
@@ -8766,12 +8899,13 @@ BOOL LCOrbitConsumeSettingsRequest(void) {
     return YES;
 }
 
-UINavigationController *LCOrbitMakeSettingsNavigation(void) {
+UINavigationController *LCOrbitMakeSettingsNavigation(UIViewController *(^makeWindowSettings)(void)) {
     FMManager *manager = [FMManager shared];
     FMSettingsRootController *root = [FMSettingsRootController new];
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:root];
     FMApplyNavigationTheme(navigation);
     manager.settingsNavigation = navigation;
+    manager.makeWindowSettings = makeWindowSettings;
     manager.isOpen = NO;
     [manager removePanel];
     [manager.orbitContext.overlays setModule:@"FloatingMenu" visible:NO];
@@ -8780,7 +8914,8 @@ UINavigationController *LCOrbitMakeSettingsNavigation(void) {
 
 void LCOrbitEndSettingsNavigation(UINavigationController *navigation) {
     FMManager *manager = [FMManager shared];
-    if (manager.settingsNavigation != navigation) return;
+    if (manager.settingsNavigation && manager.settingsNavigation != navigation) return;
+    manager.makeWindowSettings = nil;
     manager.settingsNavigation = nil;
     [manager refreshUI];
 }

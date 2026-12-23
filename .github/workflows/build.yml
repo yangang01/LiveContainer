@@ -105,8 +105,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
+          flags=()
+          if [[ "$tag" =~ -(pre|alpha|beta|rc) ]]; then
+            flags+=(--prerelease)
+          fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" LiveContainer.ipa "LiveContainer+SideStore.ipa" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" LiveContainer.ipa "LiveContainer+SideStore.ipa" --title "LiveContainer ${tag#v}" --generate-notes --repo "$GITHUB_REPOSITORY"
+            gh release create "$tag" LiveContainer.ipa "LiveContainer+SideStore.ipa" --title "LiveContainer ${tag#v}" "${flags[@]}" --generate-notes --repo "$GITHUB_REPOSITORY"
           fi

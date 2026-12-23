@@ -188,22 +188,20 @@ struct LCSettingsView: View {
                     }
                     if #available(iOS 16.0, *) {
                         NavigationLink(isActive: $showMicrobeadSettings) {
-                            LCMicrobeadSettingsView(isPresented: $showMicrobeadSettings)
-                                .background {
-                                    Color(uiColor: .systemGroupedBackground)
-                                        .ignoresSafeArea(.container, edges: [.top, .bottom])
-                                }
-                                .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .tabBar)
-                                .toolbar(.hidden, for: .navigationBar)
+                            GeometryReader { geometry in
+                                LCMicrobeadSettingsView(
+                                    isPresented: $showMicrobeadSettings,
+                                    bottomBarInset: geometry.safeAreaInsets.bottom
+                                )
+                                .ignoresSafeArea(.container, edges: .bottom)
+                            }
+                            .background {
+                                Color(uiColor: .systemGroupedBackground)
+                                    .ignoresSafeArea(.container, edges: [.top, .bottom])
+                            }
+                            .toolbar(.hidden, for: .navigationBar)
                         } label: {
                             Text("微珠设置")
-                        }
-                    }
-                    if #available(iOS 16.1, *) {
-                        NavigationLink {
-                            LCMultitaskSettingView()
-                        } label: {
-                            Text("lc.appBanner.multitask".loc)
                         }
                     }
                     if (store != .Unknown && store != .ADP) || LCUtils.isAppGroupAltStoreLike() {
