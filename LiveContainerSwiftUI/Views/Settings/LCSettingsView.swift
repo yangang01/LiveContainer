@@ -189,6 +189,11 @@ struct LCSettingsView: View {
                     if #available(iOS 16.0, *) {
                         NavigationLink(isActive: $showMicrobeadSettings) {
                             LCMicrobeadSettingsView(isPresented: $showMicrobeadSettings)
+                                .background {
+                                    Color(uiColor: .systemGroupedBackground)
+                                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+                                }
+                                .toolbarBackground(Color(uiColor: .systemGroupedBackground), for: .tabBar)
                                 .toolbar(.hidden, for: .navigationBar)
                         } label: {
                             Text("微珠设置")

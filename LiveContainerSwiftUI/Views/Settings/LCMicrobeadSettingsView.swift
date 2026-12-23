@@ -18,6 +18,7 @@ struct LCMicrobeadSettingsView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UINavigationController {
         let navigation = LCOrbitMakeSettingsNavigation()
+        navigation.view.backgroundColor = .systemGroupedBackground
         let coordinator = context.coordinator
         let back = UIAction(title: "lc.tabView.settings".loc, image: UIImage(systemName: "chevron.backward")) { [weak coordinator] _ in
             coordinator?.close()
