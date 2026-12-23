@@ -8,8 +8,28 @@ extension Notification.Name {
 struct LCMicrobeadSettingsView: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
 
-    final class Coordinator {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var close: () -> Void = {}
+        weak var navigation: UINavigationController?
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let navigation else { return false }
+            return navigation.viewControllers.count == 1 &&
+                navigation.presentedViewController == nil &&
+                navigation.transitionCoordinator == nil
+        }
+
+        @objc func finishBackSwipe(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            guard gesture.state == .ended, let view = gesture.view,
+                  gestureRecognizerShouldBegin(gesture) else { return }
+
+            let direction: CGFloat = gesture.edges == .right ? -1 : 1
+            let distance = direction * gesture.translation(in: view).x
+            let velocity = direction * gesture.velocity(in: view).x
+            if distance > 70 || (distance > 20 && velocity > 450) {
+                close()
+            }
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -20,6 +40,15 @@ struct LCMicrobeadSettingsView: UIViewControllerRepresentable {
         let navigation = LCOrbitMakeSettingsNavigation()
         navigation.view.backgroundColor = .systemGroupedBackground
         let coordinator = context.coordinator
+        coordinator.navigation = navigation
+        let edgeSwipe = UIScreenEdgePanGestureRecognizer(
+            target: coordinator,
+            action: #selector(Coordinator.finishBackSwipe(_:))
+        )
+        edgeSwipe.edges = navigation.view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? .right : .left
+        edgeSwipe.delegate = coordinator
+        navigation.view.addGestureRecognizer(edgeSwipe)
+
         let back = UIAction(title: "lc.tabView.settings".loc, image: UIImage(systemName: "chevron.backward")) { [weak coordinator] _ in
             coordinator?.close()
         }

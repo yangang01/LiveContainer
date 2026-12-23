@@ -15,7 +15,6 @@
 #import "../LCOrbit/Core/LCOrbitMultitask.h"
 #import "../LCOrbit/Core/LCOrbitTaskSwitcher.h"
 #import "../LCOrbit/Core/LCOrbitHostSettings.h"
-#import "../LCOrbit/Core/LCOrbitPluginUpdater.h"
 #import "../LCOrbit/Core/LCOrbitTweakAudit.h"
 #import "../LCOrbit/Core/LCOrbitTweakSync.h"
 #import "../LCOrbit/Core/LCOrbitSharedTweaksViewController.h"
@@ -31,9 +30,6 @@
 // Semantic version is maintained here; the exact source commit is embedded
 // automatically by LCOrbit/Build/build.sh for reliable update comparison.
 #define FM_MENU_VERSION @"1.0.49"
-#ifndef FM_BUILD_COMMIT
-#define FM_BUILD_COMMIT @"unknown"
-#endif
 static NSString *const FMRepositoryURL=@"https://github.com/dompling/LC-SS-widget-export";
 static NSString *const FMUpdateAPI=@"https://api.github.com/repos/dompling/LC-SS-widget-export/releases/tags/fm-latest";
 static NSString *const FMUpdateCacheVersion=@"LCFloatingMenu.updateIndicator.latestVersion";
@@ -128,11 +124,6 @@ static NSInteger FMVersionCompare(NSString *latest,NSString *installed) {
         if(x<y) return NSOrderedAscending;
     }
     return NSOrderedSame;
-}
-static NSString *FMCommitSummary(void) {
-    NSString *hash=FM_BUILD_COMMIT;
-    if(hash.length!=40) return @"未标记构建";
-    return [hash substringToIndex:7];
 }
 static inline CGFloat Clamp(CGFloat x, CGFloat a, CGFloat b) { return fmax(a,fmin(b,x)); }
 static UIColor *RGBA(CGFloat r,CGFloat g,CGFloat b,CGFloat a) {
@@ -1875,17 +1866,9 @@ static UIControl *FMSettingsNavigationRow(NSString *name, NSString *subtitle, id
 
 @interface FMSettingsRootController : UIViewController <UIDocumentPickerDelegate>
 @property(nonatomic,strong) UIScrollView *contentScroll;
-@property(nonatomic,weak) UILabel *updateStatusLabel;
-@property(nonatomic,assign) BOOL checkingUpdate;
-@property(nonatomic,assign) BOOL requestedAutomaticUpdate;
-@property(nonatomic,strong) UIAlertController *updateDownloadAlert;
-@property(nonatomic,strong) NSMutableSet<NSString *> *automaticallyOfferedVersions;
-@property(nonatomic,strong) id updateReleaseObserver;
-@property(nonatomic,strong) id updateActivationObserver;
 @property(nonatomic,assign) BOOL isImportingConfig;
 @property(nonatomic,assign) NSInteger easterEggTapCount;
 @property(nonatomic,assign) NSTimeInterval lastEasterEggTapTime;
-- (void)tryAutomaticUpdatePrompt;
 - (void)rebuild;
 @end
 @interface FMSettingsSectionController : UIViewController
@@ -2547,6 +2530,7 @@ static UIImage *FMLogoBadgeImage(CGFloat diameter) {
     }
 }
 - (void)checkOrbUpdateIfNeeded {
+    if (LCOrbitUsesBuiltInSwitcher()) return;
     [self syncAutomaticUpdateTimer];
     if(!BoolPref(@"autoCheckUpdate",YES)) {
         if(self.orbUpdateAvailable) {
@@ -6842,29 +6826,15 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
     self.contentScroll=scroll;
-    __weak typeof(self) weakSelf=self;
-    self.updateReleaseObserver=[NSNotificationCenter.defaultCenter addObserverForName:FMUpdateReleaseAvailable
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            [weakSelf tryAutomaticUpdatePrompt];
-        }];
-    self.updateActivationObserver=[NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            [weakSelf tryAutomaticUpdatePrompt];
-        }];
     [self rebuild];
 }
 - (UIControl *)navigationRow:(NSString *)name subtitle:(NSString *)subtitle action:(SEL)action {
     UIControl *row=FMSettingsNavigationRow(name,subtitle,self,action);
-    if(action==@selector(checkForUpdates)) self.updateStatusLabel=(UILabel *)[row viewWithTag:9235];
     return row;
 }
 - (void)openRepository {
     NSURL *url=[NSURL URLWithString:FMRepositoryURL];
     if(url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
-}
-- (void)dealloc {
-    if(self.updateReleaseObserver) [NSNotificationCenter.defaultCenter removeObserver:self.updateReleaseObserver];
-    if(self.updateActivationObserver) [NSNotificationCenter.defaultCenter removeObserver:self.updateActivationObserver];
 }
 - (BOOL)isSettingsRootVisible {
     return self.isViewLoaded && self.view.window && !self.view.window.hidden &&
@@ -6873,10 +6843,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         UIApplication.sharedApplication.applicationState==UIApplicationStateActive &&
         (!self.view.window.windowScene ||
          self.view.window.windowScene.activationState==UISceneActivationStateForegroundActive);
-}
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    [self tryAutomaticUpdatePrompt];
 }
 - (void)versionRowTapped:(id)sender {
     NSTimeInterval now=[NSDate timeIntervalSinceReferenceDate];
@@ -7059,219 +7025,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     self.isImportingConfig=NO;
     [[FMManager shared] updateEasterEggSnowEffect];
 }
-- (void)presentUpdateResult:(NSString *)title message:(NSString *)message showRepository:(BOOL)showRepository {
-    if(![self isSettingsRootVisible] || self.presentedViewController) return;
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:title
-        message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
-    if(showRepository) [alert addAction:[UIAlertAction actionWithTitle:@"查看 GitHub"
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            [self openRepository];
-        }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)afterUpdatePrompt:(UIAlertController *)prompt perform:(dispatch_block_t)completion {
-    if(prompt.presentingViewController) {
-        id<UIViewControllerTransitionCoordinator> transition=prompt.transitionCoordinator;
-        if(prompt.isBeingDismissed && transition) {
-            [transition animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
-                completion();
-            }];
-        } else [prompt dismissViewControllerAnimated:YES completion:completion];
-    } else completion();
-}
-// This is reached ONLY from the signed-and-verified update success callback.
-// Keep a short, cancellable window for reading the success message before
-// using LC's normal process relaunch path. The new dylib loads on cold start.
-- (void)offerRestartAfterVerifiedUpdate {
-    if(!FMHostUI() || ![self isSettingsRootVisible] || self.presentedViewController) {
-        [self presentUpdateResult:@"更新已完成"
-            message:@"插件已安装并签名。请退出并重新打开 LC 以加载新版本；运行中的 Guest 也需重启。"
-            showRepository:NO];
-        return;
-    }
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"更新成功"
-        message:@"插件已安装并自动签名，约 3 秒后将自动重启 LC。\n运行中的 Guest 需要重新打开才能加载新版插件。"
-        preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf=self;
-    __weak UIAlertController *weakAlert=alert;
-    __block BOOL completed=NO;
-    void (^restartNow)(void)=^{
-        typeof(self) owner=weakSelf;
-        if(!owner || !FMHostUI()) return;
-        NSError *restartError=nil;
-        if(![LCOrbitPluginUpdater restartHostAfterSignedUpdate:&restartError]) {
-            [owner presentUpdateResult:@"请手动重启 LC"
-                message:restartError.localizedDescription?:@"自动重启未能启动。插件已签名，请手动关闭并重新打开 LC。"
-                showRepository:NO];
-        }
-    };
-    [alert addAction:[UIAlertAction actionWithTitle:@"稍后重启"
-        style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-            completed=YES;
-        }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"立即重启"
-        style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            if(completed) return;
-            completed=YES;
-            [weakSelf afterUpdatePrompt:weakAlert perform:restartNow];
-        }]];
-    [self presentViewController:alert animated:YES completion:^{
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(3.0*NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            typeof(self) owner=weakSelf;
-            if(completed || !owner || !FMHostUI() ||
-               UIApplication.sharedApplication.applicationState!=UIApplicationStateActive ||
-               owner.presentedViewController!=weakAlert) return;
-            completed=YES;
-            [owner afterUpdatePrompt:weakAlert perform:restartNow];
-        });
-    }];
-}
-- (void)downloadUpdateRelease:(NSDictionary *)candidate prompt:(UIAlertController *)prompt {
-    if(self.checkingUpdate || !FMHostUI() || ![self isSettingsRootVisible]) return;
-    NSDictionary *release=[LCOrbitUpdateRelease validatedRelease:candidate error:nil];
-    if(!release || ![LCOrbitUpdateRelease isNewerRelease:release thanVersion:FM_MENU_VERSION]) return;
-    self.checkingUpdate=YES;
-    self.updateStatusLabel.text=@"正在连接 GitHub…";
-    __weak typeof(self) weakSelf=self;
-    [self afterUpdatePrompt:prompt perform:^{
-        typeof(self) owner=weakSelf;
-        if(!owner) return;
-        UIAlertController *progressAlert=[UIAlertController alertControllerWithTitle:@"下载插件"
-            message:@"正在连接 GitHub…" preferredStyle:UIAlertControllerStyleAlert];
-        owner.updateDownloadAlert=progressAlert;
-        [owner presentViewController:progressAlert animated:YES completion:nil];
-        [LCOrbitGitHub downloadReleaseAsset:[NSURL URLWithString:release[@"downloadURL"]]
-            progress:^(int64_t received,int64_t expected) {
-                dispatch_async(dispatch_get_main_queue(),^{
-                    typeof(self) current=weakSelf;
-                    if(!current.checkingUpdate || current.updateDownloadAlert!=progressAlert) return;
-                    NSString *size=[NSByteCountFormatter stringFromByteCount:received countStyle:NSByteCountFormatterCountStyleFile];
-                    NSString *message=expected>0?[NSString stringWithFormat:@"正在下载 %.0f%%\n%@ / %@",
-                        MIN(100.,100.*received/expected),size,
-                        [NSByteCountFormatter stringFromByteCount:expected countStyle:NSByteCountFormatterCountStyleFile]]:
-                        [NSString stringWithFormat:@"正在下载\n已下载 %@",size];
-                    progressAlert.message=message;
-                    current.updateStatusLabel.text=message;
-                });
-            } completion:^(NSData *binary,NSHTTPURLResponse *response,NSError *error) {
-                dispatch_async(dispatch_get_main_queue(),^{
-                    if(!error && weakSelf.updateDownloadAlert==progressAlert) {
-                        progressAlert.message=@"下载完成，正在校验并自动签名…";
-                        weakSelf.updateStatusLabel.text=progressAlert.message;
-                    }
-                });
-                void (^finished)(BOOL,NSError *)=^(BOOL success,NSError *installError) {
-                    dispatch_async(dispatch_get_main_queue(),^{
-                        typeof(self) current=weakSelf;
-                        if(!current) return;
-                        current.checkingUpdate=NO;
-                        current.updateStatusLabel.text=@"检查微珠最新发布版";
-                        [current afterUpdatePrompt:progressAlert perform:^{
-                            weakSelf.updateDownloadAlert=nil;
-                            if(success) [weakSelf offerRestartAfterVerifiedUpdate];
-                            else [weakSelf presentUpdateResult:@"更新未完成"
-                                message:installError.localizedDescription?:error.localizedDescription?:@"下载或签名失败，请检查证书和插件目录。"
-                                showRepository:YES];
-                        }];
-                    });
-                };
-                if(!error && response.statusCode==200 && binary.length>0 && FMHostUI())
-                    [LCOrbitPluginUpdater installDownloadedPluginAndSign:binary expectedSHA256:release[@"sha256"] completion:finished];
-                else finished(NO,error?:[NSError errorWithDomain:@"LCOrbit.PluginUpdate" code:19
-                    userInfo:@{NSLocalizedDescriptionKey:@"下载无效或当前不在 LC 主界面，未替换插件。"}]);
-            }];
-    }];
-}
-- (void)offerUpdateRelease:(NSDictionary *)release automatic:(BOOL)automatic {
-    if (LCOrbitUsesBuiltInSwitcher()) {
-        if (!automatic) [self presentUpdateResult:@"发现新版本"
-            message:@"内置微珠随 LiveContainer 构建更新。"
-            showRepository:YES];
-        return;
-    }
-
-    if(!FMHostUI() || ![self isSettingsRootVisible] || self.presentedViewController || self.checkingUpdate) return;
-    if(automatic && !BoolPref(@"autoCheckUpdate",YES)) return;
-    NSString *version=release[@"version"];
-    if(automatic) {
-        if(!self.automaticallyOfferedVersions) self.automaticallyOfferedVersions=[NSMutableSet set];
-        if([self.automaticallyOfferedVersions containsObject:version]) return;
-        [self.automaticallyOfferedVersions addObject:version];
-    }
-    NSString *message=[NSString stringWithFormat:@"%@\n\n下载后将校验、替换并自动签名微珠插件；若签名失败则恢复旧插件。签名成功后会提示并在约 3 秒后自动重启 LC，可选择稍后重启。",release[@"notes"]];
-    UIAlertController *alert=[UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"发现微珠新版本 v%@",version]
-        message:message preferredStyle:UIAlertControllerStyleAlert];
-    __weak typeof(self) weakSelf=self;
-    __weak UIAlertController *weakAlert=alert;
-    __block BOOL handled=NO;
-    [alert addAction:[UIAlertAction actionWithTitle:@"跳过此版本" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
-        if(handled) return;handled=YES;
-        typeof(self) owner=weakSelf;
-        if(!owner || !FMHostUI()) return;
-        SetPref(@"skippedUpdateVersion",version);
-        NSError *saveError=[LCOrbitStorage lastError];
-        if(saveError || ![[HostDefaults() objectForKey:Pref(@"skippedUpdateVersion")] isEqual:version])
-            [owner afterUpdatePrompt:weakAlert perform:^{
-                [weakSelf presentUpdateResult:@"跳过未保存" message:@"无法保存跳过设置，请检查 LCOrbit 配置目录后重试。下次进入设置仍可能提示此版本。" showRepository:NO];
-            }];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"下载更新" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        if(handled) return;handled=YES;
-        [weakSelf downloadUpdateRelease:release prompt:weakAlert];
-    }]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-- (void)tryAutomaticUpdatePrompt {
-    if(!BoolPref(@"autoCheckUpdate",YES)) return;
-    if(!FMHostUI() || ![self isSettingsRootVisible] || self.presentedViewController || self.checkingUpdate) return;
-    NSDictionary *release=[LCOrbitUpdateRelease validatedRelease:
-        [NSUserDefaults.standardUserDefaults objectForKey:FMUpdateCacheRelease] error:nil];
-    if(release) {
-        id skipped=[HostDefaults() objectForKey:Pref(@"skippedUpdateVersion")];
-        if([LCOrbitUpdateRelease shouldOfferRelease:release installedVersion:FM_MENU_VERSION
-            skippedVersion:[skipped isKindOfClass:NSString.class]?skipped:nil])
-            [self offerUpdateRelease:release automatic:YES];
-        return;
-    }
-    if(self.requestedAutomaticUpdate) return;
-    self.requestedAutomaticUpdate=YES;
-    self.checkingUpdate=YES;
-    __weak typeof(self) weakSelf=self;
-    FMFetchUpdateRelease(15,^(NSDictionary *fetched,NSError *error,NSUInteger sequence) {
-        dispatch_async(dispatch_get_main_queue(),^{
-            typeof(self) owner=weakSelf;
-            // Cache even if Settings was closed; only a currently visible
-            // root may offer it. Keep the checking guard during notification.
-            if(fetched && BoolPref(@"autoCheckUpdate",YES)) FMCacheUpdateRelease(fetched,sequence);
-            owner.checkingUpdate=NO;
-            [owner tryAutomaticUpdatePrompt];
-        });
-    });
-}
-- (void)checkForUpdates {
-    if(self.checkingUpdate) return;
-    self.checkingUpdate=YES;
-    self.updateStatusLabel.text=@"正在检查最新发布版…";
-    __weak typeof(self) weakSelf=self;
-    FMFetchUpdateRelease(15,^(NSDictionary *release,NSError *error,NSUInteger sequence) {
-        dispatch_async(dispatch_get_main_queue(),^{
-            typeof(self) owner=weakSelf;
-            NSDictionary *accepted=release?FMCacheUpdateRelease(release,sequence):nil;
-            owner.checkingUpdate=NO;
-            owner.updateStatusLabel.text=@"检查微珠最新发布版";
-            if(!owner || ![owner isSettingsRootVisible]) return;
-            if(!accepted) {
-                [owner presentUpdateResult:@"检查更新失败" message:error.localizedDescription?:@"无法获取 GitHub 最新发布信息。" showRepository:YES];
-            } else if(![LCOrbitUpdateRelease isNewerRelease:accepted thanVersion:FM_MENU_VERSION]) {
-                [owner presentUpdateResult:@"已是最新版本" message:[NSString stringWithFormat:@"当前 v%@，最新 v%@。",FM_MENU_VERSION,accepted[@"version"]] showRepository:NO];
-            } else if(!FMHostUI()) {
-                [owner presentUpdateResult:@"发现新版本" message:@"请返回 LC 主界面，在微珠设置中心安装更新。" showRepository:YES];
-            } else [owner offerUpdateRelease:accepted automatic:NO];
-        });
-    });
-}
 - (void)openAppearance {
     [self.navigationController pushViewController:[[FMSettingsSectionController alloc] initWithSection:@"appearance"] animated:YES];
 }
@@ -7361,26 +7114,8 @@ static BOOL sHasAttemptedAutoLaunch=NO;
     UIView *space=[UIView new];[space.heightAnchor constraintEqualToConstant:14].active=YES;
     [stack addArrangedSubview:space];
     [manager appendResetStyleRow:stack];
-    // Keep About/Updates at the very bottom, below Reset as requested.
-    UIView *aboutGap=[UIView new];
-    [aboutGap.heightAnchor constraintEqualToConstant:14].active=YES;
-    [stack addArrangedSubview:aboutGap];
-    [manager section:@"配置与更新" sub:nil in:stack];
-    NSString *version=[NSString stringWithFormat:@"v%@ · %@",FM_MENU_VERSION,FMCommitSummary()];
-    UIControl *versionRow=[self navigationRow:@"当前版本" subtitle:version
-        action:NULL];
-    versionRow.userInteractionEnabled=YES;
-    [versionRow addTarget:self action:@selector(versionRowTapped:) forControlEvents:UIControlEventTouchUpInside];
-    UILongPressGestureRecognizer *press=[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleEasterEggPress:)];
-    press.minimumPressDuration=0.55;
-    [versionRow addGestureRecognizer:press];
-    [versionRow.heightAnchor constraintEqualToConstant:60].active=YES;
-    UIView *autoUpdateRow=[manager switchRowWithTitle:@"自动检测更新"
-        key:@"autoCheckUpdate" defaultValue:YES tag:25];
-    UIControl *checkRow=[self navigationRow:@"检测更新"
-        subtitle:self.checkingUpdate?@"正在检查最新发布版…":@"检查微珠最新发布版"
-        action:@selector(checkForUpdates)];
-    [checkRow.heightAnchor constraintEqualToConstant:60].active=YES;
+    [manager spacer:stack size:14];
+    [manager section:@"配置" sub:nil in:stack];
     UIControl *backupRow=[self navigationRow:@"备份配置"
         subtitle:@"导出并覆盖保存到 iCloud 云盘 (JSON)"
         action:@selector(backupConfigToiCloud)];
@@ -7400,9 +7135,6 @@ static BOOL sHasAttemptedAutoLaunch=NO;
         action:@selector(openRepository)];
     [repository.heightAnchor constraintEqualToConstant:60].active=YES;
     NSMutableArray<UIView *> *configRows=[NSMutableArray array];
-    if(versionRow) [configRows addObject:versionRow];
-    if(autoUpdateRow) [configRows addObject:autoUpdateRow];
-    if(checkRow) [configRows addObject:checkRow];
     if(backupRow) [configRows addObject:backupRow];
     if(restoreRow) [configRows addObject:restoreRow];
     if(access) [configRows addObject:access];
@@ -8607,7 +8339,6 @@ static UIView *FMDockCard(UIStackView *rows) {
     [self addSlider:FMDockOption(@"orbGlowLength",nil) to:rows group:group when:FMDockWhenAlways];
     [self addSlider:FMDockOption(@"orbGlowBrightness",nil) to:rows group:group when:FMDockWhenAlways];
     [self add:[self switchRow:@"发光呼吸灯" key:@"glowLine" defaultValue:YES] to:rows group:group when:FMDockWhenAlways];
-    [self add:[self switchRow:@"红色呼吸灯" key:@"redBreathingLight" defaultValue:YES] to:rows group:group when:FMDockWhenAlways];
     [self add:[self switchRow:@"装饰呼吸灯" key:@"blueBreathingLight" defaultValue:NO] to:rows group:group when:FMDockWhenAlways];
     [self add:[self colorRow:@"呼吸灯颜色" key:@"orbGlowColor" defaultHex:@"#3899FF"] to:rows group:group when:FMDockWhenAlways];
     UILabel *note=FMDockLabelWithWeight(nil,12,UIFontWeightRegular,FMThemeColor(FMColorSecondary));
@@ -8619,7 +8350,7 @@ static UIView *FMDockCard(UIStackView *rows) {
     NSString *shape=FMOrbHandleIsCapsule()?
         @"圆角越小，顶边越平越方，调到最大接近正半圆；柔和度决定拉出时它和屏幕边缘之间那截水滴颈的长短。":
         @"凹角弧度与上下延长度控制水滴微珠两端与屏幕贴合的弧度与延展；柔和度越大，微珠和屏幕边缘连得越平缓。";
-    NSString *lightNote=@"\n拉动水滴：向内拉时微珠会拉成水滴，拉够后松手展开菜单；未拉够会回弹。关闭后使用菜单跟手展开。\n发光呼吸灯：开启后线条带有发光光晕效果，关闭不影响呼吸灯闪烁。\n红色呼吸灯：开启时检测到新版本会红灯呼吸闪烁提醒，关闭后哪怕有新版本也不闪烁（默认开启）。\n装饰呼吸灯：开启后微珠把手线条会一直呼吸闪烁，纯装饰美观（默认关闭）。\n呼吸灯颜色：自定义呼吸灯与光条线条的颜色，支持网格、光谱、滑块自由选取。";
+    NSString *lightNote=@"\n拉动水滴：向内拉时微珠会拉成水滴，拉够后松手展开菜单；未拉够会回弹。关闭后使用菜单跟手展开。\n发光呼吸灯：开启后线条带有发光光晕效果，关闭不影响呼吸灯闪烁。\n装饰呼吸灯：开启后微珠把手线条会一直呼吸闪烁，纯装饰美观（默认关闭）。\n呼吸灯颜色：自定义呼吸灯与光条线条的颜色，支持网格、光谱、滑块自由选取。";
     self.handleNote.text=[shape stringByAppendingString:lightNote];
 }
 - (void)addOpacityRows:(UIStackView *)rows {
