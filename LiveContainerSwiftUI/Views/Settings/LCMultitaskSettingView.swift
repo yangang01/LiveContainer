@@ -74,11 +74,11 @@ struct LCMultitaskSettingView: View {
                         Text("lc.settings.dockWidth".loc)
                             .foregroundColor(.primary)
                         Spacer()
-                        Text("\(Int(dockWidth))px")
+                        Text("\(Int(max(52, dockWidth))) pt")
                             .foregroundColor(.secondary)
                             .font(.caption)
                     }
-                    Slider(value: $dockWidth, in: 20...120) {
+                    Slider(value: Binding(get: { max(52, dockWidth) }, set: { dockWidth = $0 }), in: 52...120) {
                         Text("lc.settings.dockWidth".loc)
                     }
                     .tint(.accentColor)

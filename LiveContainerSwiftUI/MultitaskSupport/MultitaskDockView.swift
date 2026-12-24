@@ -170,38 +170,19 @@ class AppInfoProvider {
 
     public struct Constants {
         // MARK: - Layout & Sizing
-        static let defaultDockWidth: CGFloat = 90.0
-        static let minAdaptiveDockWidth: CGFloat = 50.0
-        static let minAdaptiveIconSize: CGFloat = 10.0
-        static let maxIconSize: CGFloat = 100.0
-        static let minCollapsedHeight: CGFloat = 60.0
-        static let minCollapsedButtonSize: CGFloat = 44.0
-        static let maxCollapsedButtonSize: CGFloat = 80.0
+        static let defaultDockWidth: CGFloat = 80
+        static let minAdaptiveDockWidth: CGFloat = 52
+        static let minAdaptiveIconSize: CGFloat = 44
+        static let exposedWidth: CGFloat = 40
         static let initialDockShowHeight: CGFloat = 120.0
 
         // MARK: - Margins & Padding
-        static let adaptiveWidthVerticalMargin: CGFloat = 20.0
-        static let dockVerticalMargin: CGFloat = 30.0
-        static let dockContentSpacing: CGFloat = 8.0
-        static let dockVerticalPadding: CGFloat = 30.0
-        // Extra padding is derived from dockVerticalPadding to match the SwiftUI layout exactly
-        
-        // MARK: - Ratios & Factors
+        static let dockVerticalMargin: CGFloat = 30
+        static let dockContentSpacing: CGFloat = 8
+        static let padding: CGFloat = 4
         static let iconToWidthRatio: CGFloat = 0.75
-        static let collapsedButtonToWidthRatio: CGFloat = 0.7
-        static let maxHeightRatioOfAvailableArea: CGFloat = 0.85
-        
+
         // MARK: - Animation & Interaction
-        static var dockHiddenOffset: CGFloat {
-            get {
-                let ans = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
-                if ans != 0 {
-                    return ans * 2 / 3
-                } else {
-                    return 50
-                }
-            }
-        }
         static var hideGestureThreshold: CGFloat {
             get {
                 let ans = LCUtils.appGroupUserDefault.double(forKey: "LCDockWidth")
@@ -234,69 +215,42 @@ class AppInfoProvider {
         return storedValue > 0 ? CGFloat(storedValue) : Constants.defaultDockWidth
     }
     
-    // Calculate adaptive dock width (auto-adjust when exceeding safe area)
-    public var dockWidth: CGFloat {
-        guard !apps.isEmpty else { return originalDockWidth }
-        
-        let totalVerticalMargin = Constants.adaptiveWidthVerticalMargin * 2
-        let availableHeight = self.safeAreaHeight - totalVerticalMargin
-        
-        let maxSafeHeight = availableHeight * Constants.maxHeightRatioOfAvailableArea
-        
-        let userWidth = originalDockWidth
-        let iconSize = calculateIconSize(for: userWidth)
-        let requiredHeight = expandedDockHeight(for: userWidth, iconSize: iconSize)
-        
-        if requiredHeight > maxSafeHeight && !apps.isEmpty {
-            let buttonSize = calculateButtonSize(for: userWidth)
-            let baseHeight = expandedDockBaseHeight(for: userWidth, buttonSize: buttonSize)
-            let availableForIcons = maxSafeHeight - baseHeight
-            let maxAllowedIconSize = availableForIcons / CGFloat(apps.count)
-            
-            let targetIconSize = max(Constants.minAdaptiveIconSize, maxAllowedIconSize)
-            
-            let targetWidth = targetIconSize / Constants.iconToWidthRatio
-            
-            return max(Constants.minAdaptiveDockWidth, targetWidth)
-        }
-        
-        return userWidth
-    }
-    
-    // Calculate icon size based on dock width
-    private func calculateIconSize(for width: CGFloat) -> CGFloat {
-        let iconSize = width * Constants.iconToWidthRatio
-        return max(Constants.minAdaptiveIconSize, min(Constants.maxIconSize, iconSize))
+    // Reserve two fixed controls and at least one full app row, even in landscape.
+    private var heightLimit: CGFloat {
+        let minimum = 3 * Constants.minAdaptiveIconSize + 2 * Constants.dockContentSpacing + 2 * Constants.padding
+        return max(minimum, min(safeAreaHeight * 0.85, safeAreaHeight - 2 * Constants.dockVerticalMargin))
     }
 
-    private func calculateButtonSize(for width: CGFloat) -> CGFloat {
-        let targetSize = width * Constants.collapsedButtonToWidthRatio
-        return max(Constants.minCollapsedButtonSize, min(Constants.maxCollapsedButtonSize, targetSize))
-    }
-
-    private func expandedDockBaseHeight(for width: CGFloat, buttonSize: CGFloat) -> CGFloat {
-        let spacingCount = max(self.apps.count + 1, 0)
-        let totalSpacingHeight = CGFloat(spacingCount) * Constants.dockContentSpacing
-        return Constants.dockVerticalPadding + buttonSize * 2 + totalSpacingHeight
-    }
-
-    private func expandedDockHeight(for width: CGFloat, iconSize: CGFloat) -> CGFloat {
-        let buttonSize = calculateButtonSize(for: width)
-        let baseHeight = expandedDockBaseHeight(for: width, buttonSize: buttonSize)
-        let iconHeight = CGFloat(self.apps.count) * iconSize
-        return baseHeight + iconHeight
-    }
-
-    private func collapsedDockHeight(for width: CGFloat) -> CGFloat {
-        let buttonSize = calculateButtonSize(for: width)
-        return Constants.dockVerticalPadding + buttonSize
-    }
-    
-
-    // Calculate adaptive icon size
     public var adaptiveIconSize: CGFloat {
-        return calculateIconSize(for: dockWidth)
+        let rows = CGFloat(apps.count + 2)
+        let available = heightLimit - 2 * Constants.padding - (rows - 1) * Constants.dockContentSpacing
+        return max(Constants.minAdaptiveIconSize, min(originalDockWidth * Constants.iconToWidthRatio, floor(available / rows)))
     }
+
+    public var dockWidth: CGFloat {
+        max(Constants.minAdaptiveDockWidth, min(originalDockWidth, ceil(adaptiveIconSize / Constants.iconToWidthRatio)))
+    }
+
+    var listOrigin: CGFloat {
+        Constants.padding + 2 * (adaptiveIconSize + Constants.dockContentSpacing)
+    }
+
+    private var listContentHeight: CGFloat {
+        CGFloat(apps.count) * adaptiveIconSize + CGFloat(max(0, apps.count - 1)) * Constants.dockContentSpacing
+    }
+
+    var listHeight: CGFloat {
+        min(listContentHeight, heightLimit - listOrigin - Constants.padding)
+    }
+
+    var needsScrolling: Bool {
+        !isCollapsed && listContentHeight > listHeight
+    }
+
+    private var dockHeight: CGFloat {
+        isCollapsed ? adaptiveIconSize + 2 * Constants.padding : listOrigin + listHeight + Constants.padding
+    }
+
 
     public var keyWindow: UIWindow? {
         (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
@@ -342,6 +296,7 @@ class AppInfoProvider {
 
     @objc private func deviceOrientationDidChange() {
         DispatchQueue.main.async {
+            self.objectWillChange.send()
             if self.isVisible {
                 self.updateDockFrame()
             }
@@ -406,7 +361,7 @@ class AppInfoProvider {
         let screenBounds = keyWindow!.bounds
         let currentDockWidth = self.dockWidth
         
-        let dockHeight = calculateTargetDockHeight(forWidth: currentDockWidth)
+        let dockHeight = self.dockHeight
 
         let currentFrame = hostingController.view.frame
         let isOnRightSide = (currentFrame.midX > screenBounds.width / 2) || (currentFrame.isEmpty)
@@ -426,18 +381,10 @@ class AppInfoProvider {
 
     // MARK: - Frame Calculation Helpers
 
-    private func calculateTargetDockHeight(forWidth width: CGFloat) -> CGFloat {
-        if isCollapsed {
-            let collapsedHeight = collapsedDockHeight(for: width)
-            return max(Constants.minCollapsedHeight, collapsedHeight)
-        } else {
-            let currentIconSize = calculateIconSize(for: width)
-            return expandedDockHeight(for: width, iconSize: currentIconSize)
-        }
-    }
-
     func calculateTargetX(isDockHidden: Bool, isOnRightSide: Bool, dockWidth: CGFloat, screenWidth: CGFloat) -> CGFloat {
 
+        // The visible strip must not depend on the user's unscaled width.
+        let hiddenOffset = max(0, dockWidth - Constants.exposedWidth)
         let safeInsets = self.safeAreaInsets
         var ans : CGFloat
         if isOnRightSide {
@@ -447,7 +394,7 @@ class AppInfoProvider {
             }
             
             if isDockHidden {
-                ans += Constants.dockHiddenOffset
+                ans += hiddenOffset
             }
         } else {
             ans = 0
@@ -455,7 +402,7 @@ class AppInfoProvider {
                 ans += safeInsets.left
             }
             if isDockHidden {
-                ans -= Constants.dockHiddenOffset
+                ans -= hiddenOffset
             }
         }
         
@@ -619,6 +566,7 @@ class AppInfoProvider {
     }
 
     func handleSwipeToHideOrShowGesture(for originalFrame: CGRect, translation: CGSize) -> Bool {
+        guard abs(translation.width) > abs(translation.height) else { return false }
         let screenWidth = keyWindow!.bounds.width
         let isOnRightSide = originalFrame.origin.x > screenWidth / 2
         let isSwipingAway = (isOnRightSide && translation.width > 0) || (!isOnRightSide && translation.width < 0)
@@ -1036,26 +984,29 @@ extension MultitaskDockManager: UIGestureRecognizerDelegate {
 public struct MultitaskDockSwiftView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     @State private var dragOffset = CGSize.zero
-    @State private var isMoving: Bool = false
+    @GestureState private var dragging = false
+    @State private var scrollingList: Bool?
     @AppStorage("LCHideCollapsedDock", store: LCUtils.appGroupUserDefault) var hideCollapsedDock: Bool = false
     
-    // Calculate dynamic padding based on user settings
-    private var dynamicPadding: CGFloat {
-        let basePadding: CGFloat = 4
-        let extraPadding = (dockManager.dockWidth - MultitaskDockManager.Constants.defaultDockWidth) * 0.2
-        return max(basePadding, basePadding + extraPadding)
+    private var appList: some View {
+        VStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
+            ForEach(dockManager.apps) { app in
+                AppIconView(app: app)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
-    
+
     public var body: some View {
         GeometryReader { g in
-            VStack(spacing: 8) {
+            VStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
                 if dockManager.isCollapsed {
                     CollapsedDockView(isHidden: dockManager.isDockHidden)
                         .onTapGesture {
                             dockManager.toggleDockCollapse()
                         }
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: MultitaskDockManager.Constants.dockContentSpacing) {
                         CollapseButtonView()
                             .onTapGesture {
                                 dockManager.toggleDockCollapse()
@@ -1063,13 +1014,19 @@ public struct MultitaskDockSwiftView: View {
                         
                         DockReturnButton()
 
-                        ForEach(dockManager.apps) { app in
-                            AppIconView(app: app)
+                        if dockManager.needsScrolling {
+                            ScrollView(.vertical, showsIndicators: true) {
+                                appList
+                            }
+                            .frame(height: dockManager.listHeight)
+                        } else {
+                            appList
                         }
                     }
                 }
             }
-            .padding(dynamicPadding)
+            .padding(MultitaskDockManager.Constants.padding)
+            .frame(width: dockManager.dockWidth)
             .modifier { content in
                 if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
                     content.glassEffect(.regular, in: .rect(cornerRadius: 15))
@@ -1093,14 +1050,26 @@ public struct MultitaskDockSwiftView: View {
 
 
         .ignoresSafeArea()
-        .gesture(
+        .onChange(of: dragging) { active in
+            if !active { scrollingList = nil }
+        }
+        .simultaneousGesture(
             DragGesture(minimumDistance: 5)
+            .updating($dragging) { _, state, _ in state = true }
             .onChanged { value in
-                self.isMoving = true
+                // Lock direction once. Vertical pans over overflowing icons belong to ScrollView.
+                if scrollingList == nil {
+                    scrollingList = dockManager.needsScrolling && !dockManager.isDockHidden
+                        && value.startLocation.y >= dockManager.listOrigin
+                        && abs(value.translation.height) > abs(value.translation.width)
+                }
+                guard scrollingList != true else { return }
                 self.dragOffset = value.translation
             }
             .onEnded { value in
-                self.isMoving = true
+                let wasScrolling = scrollingList == true
+                scrollingList = nil
+                guard !wasScrolling else { return }
 
                 let hcFrame = dockManager.hostingController?.view.frame ?? .zero
                 
@@ -1134,7 +1103,6 @@ public struct MultitaskDockSwiftView: View {
                         
                         self.dragOffset = .zero
                         
-                        self.isMoving = false
                     }
                     return
                 }
@@ -1142,9 +1110,6 @@ public struct MultitaskDockSwiftView: View {
                 if dockManager.handleSwipeToHideOrShowGesture(for: hcFrame, translation: value.translation) {
                     withAnimation(.spring(response: MultitaskDockManager.Constants.longAnimationDuration, dampingFraction: MultitaskDockManager.Constants.standardSpringDamping)) {
                         self.dragOffset = .zero
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + MultitaskDockManager.Constants.longAnimationDuration) {
-                        self.isMoving = false
                     }
                     return
                 }
@@ -1179,7 +1144,6 @@ public struct MultitaskDockSwiftView: View {
                     
                     self.dragOffset = .zero
                     
-                    self.isMoving = false
                 }
             }
         )
@@ -1380,19 +1344,14 @@ struct AppIconView: View {
         }
         guard sameNameApps.count > 1 else { return nil }
         if let container = app.appInfo?.containers.first(where: { $0.folderName == app.appUUID }),
-           !container.name.isEmpty {
+           !container.name.isEmpty, container.name != container.folderName,
+           UUID(uuidString: container.name) == nil {
             return container.name
         }
         if let idx = sameNameApps.firstIndex(where: { $0 === app }) {
             return "\(idx + 1)"
         }
         return nil
-    }
-
-    private var taskName: String {
-        let name = app.appInfo?.containers.first { $0.folderName == app.appUUID }?.name ?? ""
-        guard let detail = name.isEmpty ? containerBadgeText : name else { return app.appName }
-        return "\(app.appName) · \(detail)"
     }
 
     var body: some View {
@@ -1454,10 +1413,10 @@ struct AppIconView: View {
                     }
                 }
             } header: {
-                Text(verbatim: taskName)
+                Text(verbatim: app.appName)
             }
         }
-        .accessibilityLabel(Text(verbatim: taskName))
+        .accessibilityLabel(Text(verbatim: app.appName))
         .disabled(closing)
         .onAppear {
             loadAppIcon()
