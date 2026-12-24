@@ -10,8 +10,6 @@ import SwiftUI
 struct LCMultitaskSettingView: View {
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("LCLaunchInMultitaskMode") var launchInMultitaskMode = false
-    @AppStorage("LCLaunchMultitaskMaximized") var launchMultitaskMaximized = false
-    @AppStorage("LCMultitaskBottomWindowBar", store: LCUtils.appGroupUserDefault) var bottomWindowBar = false
     @AppStorage("LCAutoEndPiP", store: LCUtils.appGroupUserDefault) var autoEndPiP = false
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
     @AppStorage("LCRestartTerminatedApp", store: LCUtils.appGroupUserDefault) var restartTerminatedApp = false
@@ -37,13 +35,8 @@ struct LCMultitaskSettingView: View {
                 }
                 
                 if multitaskMode == .virtualWindow {
-                    Toggle(isOn: $launchMultitaskMaximized) {
-                        Text("lc.settings.launchMultitaskMaximized".loc)
-                    }
-                    if launchMultitaskMaximized {
-                        Toggle(isOn: $onlyOneAppOnStage) {
-                            Text("lc.settings.onlyOneAppOnStage".loc)
-                        }
+                    Toggle(isOn: $onlyOneAppOnStage) {
+                        Text("lc.settings.onlyOneAppOnStage".loc)
                     }
                     Toggle(isOn: $autoEndPiP) {
                         Text("lc.settings.autoEndPiP".loc)
@@ -55,9 +48,6 @@ struct LCMultitaskSettingView: View {
                         Toggle(isOn: $restartTerminatedApp) {
                             Text("lc.settings.restartTerminatedApp".loc)
                         }
-                    }
-                    Toggle(isOn: $bottomWindowBar) {
-                        Text("lc.settings.bottomWindowBar".loc)
                     }
                     Toggle(isOn: $redirectURLToHost) {
                         Text("lc.settings.redirectURLToHost".loc)

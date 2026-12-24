@@ -16,6 +16,8 @@
 @property(nonatomic) CGRect originalFrame;
 @property(nonatomic) UIBarButtonItem *maximizeButton;
 @property(nonatomic) bool isAppTerminationRequested;
+@property(nonatomic) BOOL didFinishLaunching;
+@property(nonatomic) BOOL didExit;
 - (CGRect)currentMaxFrame;
 - (CGRect)restoredFrameInMaxFrame:(CGRect)maxFrame;
 @end
@@ -29,7 +31,7 @@
     
     _dataUUID = dataUUID;
     _scaleRatio = 1.0;
-    _isMaximized = [NSUserDefaults.lcUserDefaults boolForKey:@"LCLaunchMultitaskMaximized"];
+    _isMaximized = YES;
     _appSceneVC = [[AppSceneViewController alloc] initWithBundleId:bundleId dataUUID:dataUUID delegate:self];
     self.title = windowName;
     [self setupDecoratedView];
@@ -128,9 +130,10 @@
     
     self.view.axis = UILayoutConstraintAxisVertical;
     self.view.backgroundColor = UIColor.systemBackgroundColor;
-    self.view.layer.cornerRadius = 10;
+    self.view.layer.cornerRadius = 0;
     self.view.layer.masksToBounds = YES;
 
+    navigationBar.hidden = YES;
     self.navigationBar = navigationBar;
     self.navigationItem = navigationBar.items.firstObject;
     if (!self.navigationBar.superview) {
@@ -162,7 +165,7 @@
     resizeGesture.minimumNumberOfTouches = 1;
     resizeGesture.maximumNumberOfTouches = 1;
     self.resizeHandle = [[ResizeHandleView alloc] initWithFrame:CGRectMake(self.view.frame.size.width - navBarHeight, self.view.frame.size.height - navBarHeight, navBarHeight, navBarHeight)];
-    self.resizeHandle.alpha = _isMaximized ? 0.0 : 1.0;
+    self.resizeHandle.hidden = YES;
     [self.resizeHandle addGestureRecognizer:resizeGesture];
     [self.view addSubview:self.resizeHandle];
     
@@ -248,13 +251,39 @@
     }];
 }
 
-- (void)closeWindow {
-    _isAppTerminationRequested = true;
-    [MultitaskDockManager.shared hideMultitaskRestoreButton];
-    if([_appSceneVC isAppRunning]) {
+- (void)removeGuestView {
+    self.appSceneVC.delegate = nil;
+    [self willMoveToParentViewController:nil];
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
+}
+
+- (void)terminateGuest {
+    if (_appSceneVC.isAppRunning) {
         [_appSceneVC terminate];
     } else {
-        [self appSceneVCAppDidExit:self.appSceneVC];
+        [_appSceneVC appTerminationCleanUp];
+    }
+}
+
+- (void)closeWindow {
+    if (_isAppTerminationRequested) return;
+    _isAppTerminationRequested = YES;
+    if (_didExit) {
+        // Dismiss the termination screen without repeating process cleanup.
+        [MultitaskDockManager.shared removeRunningApp:self.dataUUID];
+        [self removeGuestView];
+    } else if (_didFinishLaunching) {
+        [self terminateGuest];
+    }
+}
+
+- (void)reconcilePendingClose {
+    if (!_isAppTerminationRequested || _didExit || !_didFinishLaunching) return;
+    if (_appSceneVC.isAppRunning) {
+        _isAppTerminationRequested = NO;
+    } else {
+        [_appSceneVC appTerminationCleanUp];
     }
 }
 
@@ -351,6 +380,8 @@
 }
 
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+    if (_didExit) return;
+    _didExit = YES;
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
     if(isManual || skipTerminationScreen) {
@@ -362,7 +393,7 @@
         [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
             self.view.hidden = YES;
         } completion:^(BOOL b){
-            [self.view removeFromSuperview];
+            [self removeGuestView];
             [MultitaskDockManager.shared refreshMultitaskRestoreButton];
         }];
         
@@ -382,8 +413,11 @@
 
 - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (self.didExit && !error) return;
+        self.didFinishLaunching = YES;
         if(error) {
             [vc appTerminationCleanUp];
+            if (self.isAppTerminationRequested) return;
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleCancel handler:nil]];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.copy".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
@@ -391,6 +425,10 @@
             }]];
             [self presentViewController:alert animated:YES completion:nil];
         } else {
+            if (self.isAppTerminationRequested) {
+                [self terminateGuest];
+                return;
+            }
             self.pid = vc.pid;
             [self updateOriginalFrame];
             if (self.pidAvailableHandler) {
@@ -417,7 +455,7 @@
         } else {
             [self updateWindowedFrameWithSettings:settings];
         }
-        CGRect newFrame = CGRectMake(0, 0, self.view.bounds.size.width, self.view.bounds.size.height - self.navigationBar.frame.size.height/self.scaleRatio);
+        CGRect newFrame = CGRectMake(0, 0, self.view.bounds.size.width, self.view.bounds.size.height);
         
         if(UIInterfaceOrientationIsLandscape(baseSettings.interfaceOrientation)) {
             settings.frame = CGRectMake(0, 0, newFrame.size.height, newFrame.size.width);
@@ -520,7 +558,7 @@
     [self.view layoutIfNeeded];
     [UIView animateWithDuration:0.3 animations:^{
         BOOL bottomWindowBar = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCMultitaskBottomWindowBar"];
-        BOOL hideWindowBar = MultitaskDockManager.shared.isCollapsed && self.isMaximized;
+        BOOL hideWindowBar = self.isMaximized;
         CGFloat navBarHeight = hideWindowBar ? 0 : 44;
         self.navigationBar.alpha = hideWindowBar ? 0 : 1;
         self.navigationBar.hidden = hideWindowBar;

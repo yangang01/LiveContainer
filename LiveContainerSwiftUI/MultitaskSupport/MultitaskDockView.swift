@@ -130,6 +130,8 @@ class AppInfoProvider {
 @objc public class MultitaskDockManager: NSObject, ObservableObject {
     @objc public static let shared = MultitaskDockManager()
     
+    @Published private(set) var pendingClose = Set<UUID>()
+    @Published private(set) var slowClose = Set<UUID>()
     @Published var apps: [DockAppModel] = []
     @Published var isVisible: Bool = false
     @Published @objc var isCollapsed: Bool = false
@@ -290,7 +292,7 @@ class AppInfoProvider {
         super.init()
         keyWindow!.rootViewController!.view.subviews.first!.addSubview(self.windowHostingView)
         setupDockView()
-        setupRestoreButton()
+        // Fullscreen guests use the Dock exclusively. No restore overlay.
         updateEdgeGestureInstallation()
         NotificationCenter.default.addObserver(
             self,
@@ -474,6 +476,10 @@ class AppInfoProvider {
         guard isDockEnabled() else { return }
         
         DispatchQueue.main.async {
+            for task in self.apps where task.appUUID == appUUID {
+                self.pendingClose.remove(task.id)
+                self.slowClose.remove(task.id)
+            }
             self.apps.removeAll { $0.appUUID == appUUID }
             
             if self.apps.isEmpty {
@@ -762,6 +768,53 @@ class AppInfoProvider {
         }
     }
     
+    var activeApp: DockAppModel? {
+        guard !windowHostingView.isHidden,
+              let front = windowHostingView.subviews.last(where: { !$0.isHidden && $0.alpha > 0.1 }) else { return nil }
+        return apps.first { $0.view === front }
+    }
+
+    func returnToContainer() {
+        DataManager.shared.model.selectedTab = .apps
+        minimizeAllWindows()
+    }
+
+    func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
+        guard apps.contains(where: { $0 === app }), !pendingClose.contains(app.id),
+              let view = app.view, view.superview === windowHostingView,
+              let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
+              controller.appSceneVC?.isAppRunning == true else { return }
+        if activeApp !== app && !bringMultitaskViewToFront(uuid: app.appUUID) { return }
+        for candidate in candidates where candidate !== app {
+            closeApp(candidate)
+        }
+    }
+
+    func closeAllTasks(_ tasks: [DockAppModel]) {
+        guard tasks.contains(where: { task in apps.contains { $0 === task } }) else { return }
+        returnToContainer()
+        for app in tasks {
+            closeApp(app)
+        }
+    }
+
+    func closeApp(_ app: DockAppModel) {
+        guard apps.contains(where: { $0 === app }),
+              let controller = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
+              pendingClose.insert(app.id).inserted else { return }
+        let id = app.id
+        controller.closeWindow()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            if self.pendingClose.contains(id) { self.slowClose.insert(id) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak controller] in
+            guard self.pendingClose.contains(id) else { return }
+            controller?.reconcilePendingClose()
+            self.slowClose.remove(id)
+            self.pendingClose.remove(id)
+        }
+    }
+
     @objc public func minimizeAllWindows(except: DecoratedAppSceneViewController? = nil) {
         DispatchQueue.main.async {
             self.apps.forEach { app in
@@ -778,19 +831,7 @@ class AppInfoProvider {
         DispatchQueue.main.async {
             self.isCollapsed.toggle()
             self.updateDockFrame()
-            self.notifyDockCollapseChanged()
         }
-    }
-    
-    @objc public func notifyDockCollapseChanged() {
-        self.updateDockFrame()
-        // find fullscreen apps and hide its UINavigationBar
-        self.apps.forEach { app in
-            if let vc = app.view?._viewDelegate() as? DecoratedAppSceneViewController, vc.isMaximized {
-                vc.updateVerticalConstraints()
-            }
-        }
-        self.refreshMultitaskRestoreButton()
     }
     
     // Toggle dock hide/show state
@@ -967,11 +1008,8 @@ public struct MultitaskDockSwiftView: View {
                                 dockManager.toggleDockCollapse()
                             }
                         
-                        MinimizeAllButtonView()
-                            .onTapGesture {
-                                dockManager.minimizeAllWindows()
-                            }
-                        
+                        DockReturnButton()
+
                         ForEach(dockManager.apps) { app in
                             AppIconView(app: app)
                         }
@@ -1171,6 +1209,49 @@ struct CollapseButtonView: View {
 
 // MARK: - Minimize All Button View
 @available(iOS 16.0, *)
+private struct DockReturnButton: View {
+    @EnvironmentObject private var dockManager: MultitaskDockManager
+    @State private var closeCandidates = Set<UUID>()
+    @State private var showCloseAllConfirm = false
+
+    var body: some View {
+        Button {
+            dockManager.returnToContainer()
+        } label: {
+            MinimizeAllButtonView()
+        }
+        .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8))
+        .accessibilityLabel(Text("lc.multitask.returnToContainer".loc))
+        .contextMenu {
+            let tasks = dockManager.apps.filter { !dockManager.pendingClose.contains($0.id) }
+            if !tasks.isEmpty {
+                Section(String.localizedStringWithFormat("lc.multitask.taskCount".loc, tasks.count)) {
+                    if let activeUUID = dockManager.activeApp?.appUUID,
+                       let activeApp = tasks.first(where: { $0.appUUID == activeUUID }) {
+                        let others = tasks.filter { $0 !== activeApp && $0.view != nil }
+                        if !others.isEmpty {
+                            Button(String.localizedStringWithFormat("lc.multitask.keepAndCloseOthers".loc, others.count), role: .destructive) {
+                                dockManager.closeOtherApps(others, keeping: activeApp)
+                            }
+                        }
+                    }
+                    Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
+                        closeCandidates = Set(tasks.map(\.id))
+                        showCloseAllConfirm = true
+                    }
+                }
+            }
+        }
+        .confirmationDialog("lc.multitask.closeAllTasks".loc, isPresented: $showCloseAllConfirm, titleVisibility: .visible) {
+            Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
+                dockManager.closeAllTasks(dockManager.apps.filter { closeCandidates.contains($0.id) })
+            }
+        }
+    }
+}
+
+@available(iOS 16.0, *)
 struct MinimizeAllButtonView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     
@@ -1180,7 +1261,7 @@ struct MinimizeAllButtonView: View {
                 .fill(Color.gray.opacity(0.8))
                 .frame(width: dockManager.adaptiveIconSize, height: dockManager.adaptiveIconSize)
             
-            Image(systemName: "rectangle.stack.badge.minus")
+            Image(systemName: "house.fill")
                 .foregroundColor(.white)
                 .font(.system(size: dockManager.adaptiveIconSize * 0.4, weight: .semibold))
         }
@@ -1219,9 +1300,17 @@ class IconCacheManager {
 }
 // MARK: - App Icon View
 @available(iOS 16.0, *)
+private struct DockIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 1.15 : 1.0)
+            .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+@available(iOS 16.0, *)
 struct AppIconView: View {
     let app: DockAppModel
-    @State private var isPressed = false
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
@@ -1232,41 +1321,54 @@ struct AppIconView: View {
     }
     
     var body: some View {
-        Group {
-            if isLoading && appIcon == nil {
-                LoadingIconView()
-            } else if let icon = appIcon {
-                IconImageView(icon: icon)
-            } else {
-                RoundedRectangle(cornerRadius: 16)
-                .fill(Color.gray.opacity(0.3))
+        let closing = dockManager.pendingClose.contains(app.id)
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            _ = dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
+        } label: {
+            Group {
+                if isLoading && appIcon == nil {
+                    LoadingIconView()
+                } else if let icon = appIcon {
+                    IconImageView(icon: icon)
+                } else {
+                    RoundedRectangle(cornerRadius: 16)
+                    .fill(Color.gray.opacity(0.3))
+                }
+            }
+            .frame(width: iconSize, height: iconSize)
+            .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
+            .opacity(closing ? 0.45 : 1)
+            .overlay {
+                if dockManager.slowClose.contains(app.id) { ProgressView() }
             }
         }
-        .frame(width: iconSize, height: iconSize)
-        .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
-        .scaleEffect(isPressed ? 1.15 : 1.0)
-        .animation(.easeInOut(duration: 0.1), value: isPressed)
-        .animation(.easeInOut(duration: MultitaskDockManager.Constants.standardAnimationDuration), value: dockManager.settingsChanged)
+        .buttonStyle(DockIconButtonStyle())
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: iconSize * 0.22))
+        .contextMenu {
+            let others = dockManager.apps.filter { $0 !== app && $0.view != nil && !dockManager.pendingClose.contains($0.id) }
+            Section {
+                Button("lc.multitask.closeThisApp".loc, role: .destructive) {
+                    dockManager.closeApp(app)
+                }
+                if app.view != nil, !others.isEmpty {
+                    Button(String.localizedStringWithFormat("lc.multitask.keepAndCloseOthers".loc, others.count), role: .destructive) {
+                        dockManager.closeOtherApps(others, keeping: app)
+                    }
+                }
+            } header: {
+                Text(verbatim: app.appName)
+            }
+        }
+        .disabled(closing)
         .onAppear {
             loadAppIcon()
         }
         .onChange(of: darkModeIcon) { _ in
             loadAppIcon()
         }
-        .onPressGesture(
-            onPress: { 
-                isPressed = true
-            },
-            onRelease: { location in 
-                isPressed = false
-                let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
-                impactFeedback.impactOccurred()
-                let _ = dockManager.bringMultitaskViewToFront(uuid: app.appUUID, from: location)
-            }
-        )
-        .contentShape(Rectangle())
     }
-    
+
     private func loadAppIcon() {
         let cacheKey = "\(app.appName)_\(app.appUUID)_\(darkModeIcon ? "dark" : "light")"
         
@@ -1295,23 +1397,6 @@ struct AppIconView: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Press Gesture Helper
-extension View {
-    func onPressGesture(onPress: @escaping () -> Void, onRelease: @escaping (_ location: CGPoint) -> Void) -> some View {
-        self.simultaneousGesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .onChanged { value in
-                    if value.translation == CGSize.zero {
-                        onPress()
-                    }
-                }
-                .onEnded { value in
-                    onRelease(value.startLocation)
-                }
-        )
     }
 }
 
