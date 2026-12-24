@@ -269,6 +269,20 @@ class MultitaskRelaunchManager: NSObject {
         pendingLock.unlock()
     }
     
+    @objc(reopenBundle:container:presenter:)
+    static func reopen(bundle: String, container: String, presenter: UIViewController?) {
+        Task { @MainActor in
+            do {
+                guard let app = lookupAppModel(bundleId: bundle) else { throw CocoaError(.fileNoSuchFile) }
+                try await app.runApp(multitask: true, containerFolderName: container)
+            } catch {
+                let alert = UIAlertController(title: "lc.common.error".loc, message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "lc.common.ok".loc, style: .default))
+                presenter?.present(alert, animated: true)
+            }
+        }
+    }
+
     private static func relaunchApp(bundleId: String, dataUUID: String) async {
         guard let appModel = await MainActor.run(body: { lookupAppModel(bundleId: bundleId) }),
               appModel.appInfo.lastLaunched.distance(to: .now) > 2

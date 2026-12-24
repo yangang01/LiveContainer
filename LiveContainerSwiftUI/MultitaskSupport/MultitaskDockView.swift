@@ -132,6 +132,31 @@ class AppInfoProvider {
     
     @Published private(set) var pendingClose = Set<UUID>()
     @Published private(set) var slowClose = Set<UUID>()
+    @Published private(set) var activeID: UUID?
+    private var recentTasks: [UUID] = []
+
+    private func activate(_ app: DockAppModel?) {
+        activeID = app?.id
+        guard let app else { return }
+        recentTasks.removeAll { $0 == app.id }
+        recentTasks.insert(app.id, at: 0)
+    }
+
+    private func collapseAfterSwitch() {
+        let prefs = LCUtils.appGroupUserDefault
+        guard prefs.object(forKey: "LCCollapseAfterSwitch") as? Bool ?? true else { return }
+        isCollapsed = true
+        if prefs.bool(forKey: "LCHideCollapsedDock") { hideDockToSide() } else { updateDockFrame() }
+    }
+
+    func selectTask(_ app: DockAppModel) {
+        if activeApp === app {
+            collapseAfterSwitch()
+        } else {
+            _ = bringMultitaskViewToFront(uuid: app.appUUID)
+        }
+    }
+
     @Published var apps: [DockAppModel] = []
     @Published var isVisible: Bool = false
     @Published @objc var isCollapsed: Bool = false
@@ -476,11 +501,17 @@ class AppInfoProvider {
         guard isDockEnabled() else { return }
         
         DispatchQueue.main.async {
-            for task in self.apps where task.appUUID == appUUID {
+            let removed = self.apps.filter { $0.appUUID == appUUID }
+            let wasActive = removed.contains { $0.id == self.activeID }
+            for task in removed {
+                self.recentTasks.removeAll { $0 == task.id }
                 self.pendingClose.remove(task.id)
                 self.slowClose.remove(task.id)
             }
             self.apps.removeAll { $0.appUUID == appUUID }
+            if wasActive {
+                self.restorePreviousTask()
+            }
             
             if self.apps.isEmpty {
                 self.hideDock()
@@ -644,6 +675,8 @@ class AppInfoProvider {
             if let targetView = findMultitaskView(in: window, withUUID: uuid) {
                 passURLSchemeToView(targetView)
                 animateViewAppearance(targetView, from: center, in: window)
+                activate(apps.first { $0.view === targetView })
+                collapseAfterSwitch()
                 return true
             }
         }
@@ -758,6 +791,7 @@ class AppInfoProvider {
         
         DispatchQueue.main.async {
             self.apps.append(appModel)
+            self.activate(self.activeApp)
             
             if self.apps.count == 1 {
                 self.showDock()
@@ -774,9 +808,28 @@ class AppInfoProvider {
         return apps.first { $0.view === front }
     }
 
-    func returnToContainer() {
+    @objc func returnToContainer() {
+        activate(nil)
         DataManager.shared.model.selectedTab = .apps
         minimizeAllWindows()
+    }
+
+    private func restorePreviousTask() {
+        let enabled = LCUtils.appGroupUserDefault.object(forKey: "LCRestorePreviousTask") as? Bool ?? true
+        if enabled {
+            for id in recentTasks {
+                guard !pendingClose.contains(id),
+                      let task = apps.first(where: { $0.id == id }),
+                      let controller = task.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                      controller.appSceneVC?.isAppRunning == true else { continue }
+                if activeApp === task {
+                    activate(task)
+                    return
+                }
+                if bringMultitaskViewToFront(uuid: task.appUUID) { return }
+            }
+        }
+        returnToContainer()
     }
 
     func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
@@ -1320,11 +1373,33 @@ struct AppIconView: View {
         return dockManager.adaptiveIconSize
     }
     
+    private var containerBadgeText: String? {
+        let sameNameApps = dockManager.apps.filter {
+            if let path = app.appInfo?.relativeBundlePath { return $0.appInfo?.relativeBundlePath == path }
+            return $0.appName == app.appName
+        }
+        guard sameNameApps.count > 1 else { return nil }
+        if let container = app.appInfo?.containers.first(where: { $0.folderName == app.appUUID }),
+           !container.name.isEmpty {
+            return container.name
+        }
+        if let idx = sameNameApps.firstIndex(where: { $0 === app }) {
+            return "\(idx + 1)"
+        }
+        return nil
+    }
+
+    private var taskName: String {
+        let name = app.appInfo?.containers.first { $0.folderName == app.appUUID }?.name ?? ""
+        guard let detail = name.isEmpty ? containerBadgeText : name else { return app.appName }
+        return "\(app.appName) · \(detail)"
+    }
+
     var body: some View {
         let closing = dockManager.pendingClose.contains(app.id)
         Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            _ = dockManager.bringMultitaskViewToFront(uuid: app.appUUID)
+            dockManager.selectTask(app)
         } label: {
             Group {
                 if isLoading && appIcon == nil {
@@ -1338,6 +1413,28 @@ struct AppIconView: View {
             }
             .frame(width: iconSize, height: iconSize)
             .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
+            .overlay(alignment: .bottom) {
+                if let badge = containerBadgeText {
+                    Text(badge)
+                        .font(.system(size: max(8, iconSize * 0.18), weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.black.opacity(0.75)))
+                        .frame(maxWidth: iconSize - 4)
+                        .padding(.bottom, 2)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if dockManager.activeID == app.id {
+                    RoundedRectangle(cornerRadius: iconSize * 0.22)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                    Circle().fill(Color.accentColor)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                }
+            }
             .opacity(closing ? 0.45 : 1)
             .overlay {
                 if dockManager.slowClose.contains(app.id) { ProgressView() }
@@ -1357,9 +1454,10 @@ struct AppIconView: View {
                     }
                 }
             } header: {
-                Text(verbatim: app.appName)
+                Text(verbatim: taskName)
             }
         }
+        .accessibilityLabel(Text(verbatim: taskName))
         .disabled(closing)
         .onAppear {
             loadAppIcon()

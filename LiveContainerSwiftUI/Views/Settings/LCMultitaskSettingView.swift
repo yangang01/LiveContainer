@@ -19,6 +19,9 @@ struct LCMultitaskSettingView: View {
     @AppStorage("LCEnableMultitaskEdgeGestures", store: LCUtils.appGroupUserDefault) var enableEdgeGestures: Bool = true
     @AppStorage("LCRedirectURLToHost", store: LCUtils.appGroupUserDefault) var redirectURLToHost = false
     
+    @AppStorage("LCCollapseAfterSwitch", store: LCUtils.appGroupUserDefault) var collapseAfterSwitch = true
+    @AppStorage("LCRestorePreviousTask", store: LCUtils.appGroupUserDefault) var restorePreviousTask = true
+
     var body: some View {
         List {
             Section {
@@ -35,6 +38,8 @@ struct LCMultitaskSettingView: View {
                 }
                 
                 if multitaskMode == .virtualWindow {
+                    Toggle("lc.multitask.collapseAfterSwitch".loc, isOn: $collapseAfterSwitch)
+                    Toggle("lc.multitask.restorePrevious".loc, isOn: $restorePreviousTask)
                     Toggle(isOn: $onlyOneAppOnStage) {
                         Text("lc.settings.onlyOneAppOnStage".loc)
                     }
