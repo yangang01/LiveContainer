@@ -1017,7 +1017,11 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             )
             .homeNavigationBarMaterial(hasCustomBackground)
             .coordinateSpace(name: "scroll")
+            .onChange(of: darkModeIcon) { value in
+                AppListIconAppearance.shared.usesDarkIcons = value
+            }
             .onAppear {
+                AppListIconAppearance.shared.usesDarkIcons = darkModeIcon
                 if !didAppear {
                     onAppear()
                 }

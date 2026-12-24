@@ -1228,8 +1228,6 @@ struct CollapseButtonView: View {
 @available(iOS 16.0, *)
 private struct DockReturnButton: View {
     @EnvironmentObject private var dockManager: MultitaskDockManager
-    @State private var closeCandidates = Set<UUID>()
-    @State private var showCloseAllConfirm = false
 
     var body: some View {
         Button {
@@ -1254,15 +1252,9 @@ private struct DockReturnButton: View {
                         }
                     }
                     Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
-                        closeCandidates = Set(tasks.map(\.id))
-                        showCloseAllConfirm = true
+                        dockManager.closeAllTasks(tasks)
                     }
                 }
-            }
-        }
-        .confirmationDialog("lc.multitask.closeAllTasks".loc, isPresented: $showCloseAllConfirm, titleVisibility: .visible) {
-            Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
-                dockManager.closeAllTasks(dockManager.apps.filter { closeCandidates.contains($0.id) })
             }
         }
     }
@@ -1289,32 +1281,13 @@ struct MinimizeAllButtonView: View {
     }
 }
 
-// MARK: - Icon Cache Manager
-class IconCacheManager {
-    static let shared = IconCacheManager()
-    private var cache: [String: UIImage] = [:]
-    private let cacheQueue = DispatchQueue(label: "icon.cache.queue", attributes: .concurrent)
-    
-    private init() {}
-    
-    func getIcon(for key: String) -> UIImage? {
-        return cacheQueue.sync {
-            return cache[key]
-        }
-    }
-    
-    func setIcon(_ icon: UIImage, for key: String) {
-        cacheQueue.async(flags: .barrier) {
-            self.cache[key] = icon
-        }
-    }
-    
-    func clearCache() {
-        cacheQueue.async(flags: .barrier) {
-            self.cache.removeAll()
-        }
-    }
+// The Dock has a separate hosting controller whose color scheme can differ
+// from the app list. Share its resolved appearance without creating a Dock at launch.
+final class AppListIconAppearance: ObservableObject {
+    static let shared = AppListIconAppearance()
+    @Published var usesDarkIcons: Bool?
 }
+
 // MARK: - App Icon View
 @available(iOS 16.0, *)
 private struct DockIconButtonStyle: ButtonStyle {
@@ -1331,7 +1304,12 @@ struct AppIconView: View {
     @State private var appIcon: UIImage?
     @State private var isLoading = true
     @EnvironmentObject var dockManager: MultitaskDockManager
-    @LCDarkModeIcon var darkModeIcon: Bool = false
+    @ObservedObject private var appearance = AppListIconAppearance.shared
+    @LCDarkModeIcon private var fallbackDarkIcon: Bool = false
+    @State private var iconRequest = UUID()
+
+    private var darkModeIcon: Bool { appearance.usesDarkIcons ?? fallbackDarkIcon }
+    private var isActive: Bool { dockManager.activeID == app.id }
     
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
@@ -1381,15 +1359,16 @@ struct AppIconView: View {
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color.black.opacity(0.75)))
-                        .frame(maxWidth: iconSize - 4)
+                        .frame(maxWidth: iconSize - (isActive ? 14 : 4))
+                        .padding(.leading, isActive ? 10 : 0)
                         .padding(.bottom, 2)
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if dockManager.activeID == app.id {
+            .overlay(alignment: .bottomLeading) {
+                if isActive {
                     RoundedRectangle(cornerRadius: iconSize * 0.22)
                         .strokeBorder(Color.accentColor, lineWidth: 2)
-                    Circle().fill(Color.accentColor)
+                    Circle().fill(Color(red: 0.16, green: 0.84, blue: 0.38))
                         .frame(width: 9, height: 9)
                         .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
                 }
@@ -1427,31 +1406,17 @@ struct AppIconView: View {
     }
 
     private func loadAppIcon() {
-        let cacheKey = "\(app.appName)_\(app.appUUID)_\(darkModeIcon ? "dark" : "light")"
-        
-        if let cachedIcon = IconCacheManager.shared.getIcon(for: cacheKey) {
-            self.appIcon = cachedIcon
-            self.isLoading = false
-            return
-        }
-        
+        let request = UUID()
+        iconRequest = request
+        let useDarkIcon = darkModeIcon
+        let info = app.appInfo ?? AppInfoProvider.shared.findAppInfo(appName: app.appName, dataUUID: app.appUUID)
+        isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
-            var finalIcon: UIImage?
-            
-            if let appInfo = self.app.appInfo {
-                finalIcon = appInfo.iconIsDarkIcon(darkModeIcon)
-            } else {
-                if let foundAppInfo = AppInfoProvider.shared.findAppInfo(appName: self.app.appName, dataUUID: self.app.appUUID) {
-                    finalIcon = foundAppInfo.iconIsDarkIcon(darkModeIcon)
-                }
-            }
-            
+            let icon = info?.iconIsDarkIcon(useDarkIcon)
             DispatchQueue.main.async {
-                self.isLoading = false
-                if let icon = finalIcon {
-                    self.appIcon = icon
-                    IconCacheManager.shared.setIcon(icon, for: cacheKey)
-                }
+                guard iconRequest == request, darkModeIcon == useDarkIcon else { return }
+                appIcon = icon
+                isLoading = false
             }
         }
     }
