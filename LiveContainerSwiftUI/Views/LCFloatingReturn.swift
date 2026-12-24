@@ -33,6 +33,72 @@ enum LCFloatingReturnPrefs {
     }
 }
 
+struct LCHandleSettings: DynamicProperty {
+    @AppStorage("LCFloatingReturnWidth", store: LCUtils.appGroupUserDefault) var width: Double = 22
+    @AppStorage("LCFloatingReturnHeight", store: LCUtils.appGroupUserDefault) var height: Double = 80
+    @AppStorage("LCFloatingReturnCorner", store: LCUtils.appGroupUserDefault) var corner: Double = 0.83
+    @AppStorage("LCFloatingReturnCurve", store: LCUtils.appGroupUserDefault) var curve: Double = 1
+    @AppStorage("LCFloatingReturnExtensionRatio", store: LCUtils.appGroupUserDefault) var extensionRatio: Double = 1
+    @AppStorage("LCFloatingReturnBase", store: LCUtils.appGroupUserDefault) var base: Double = 0
+    @AppStorage("LCFloatingReturnSoftness", store: LCUtils.appGroupUserDefault) var softness: Double = 1
+    @AppStorage("LCFloatingReturnMode", store: LCUtils.appGroupUserDefault) var mode: Int = 0
+    @AppStorage("LCFloatingReturnRgb", store: LCUtils.appGroupUserDefault) var rgb: Int = 3709439
+    @AppStorage("LCFloatingReturnIntensity", store: LCUtils.appGroupUserDefault) var intensity: Double = 0.55
+    @AppStorage("LCFloatingReturnSpeed", store: LCUtils.appGroupUserDefault) var speed: Double = 1
+    @AppStorage("LCFloatingReturnLength", store: LCUtils.appGroupUserDefault) var length: Double = 56
+
+    var geometry: LCBeadGeometry {
+        LCBeadGeometry(width: width, height: height, corner: corner, curve: curve,
+                       extensionRatio: extensionRatio, base: base, softness: softness)
+    }
+
+    func reset() {
+        width = 22
+        height = 80
+        corner = 0.83
+        curve = 1
+        extensionRatio = 1
+        base = 0
+        softness = 1
+        resetLight()
+    }
+
+    func resetLight() {
+        mode = 0
+        rgb = 3709439
+        intensity = 0.55
+        speed = 1
+        length = 56
+    }
+}
+
+private struct LCHandleLightView: UIViewRepresentable, Equatable {
+    let outline: UIBezierPath
+    let size: CGSize
+    let mode: Int
+    let rgb: Int
+    let intensity: Double
+    let speed: Double
+    let length: Double
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.size == rhs.size && lhs.mode == rhs.mode && lhs.rgb == rhs.rgb
+            && lhs.intensity == rhs.intensity && lhs.speed == rhs.speed && lhs.length == rhs.length
+            && lhs.outline.cgPath == rhs.outline.cgPath
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        view.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        view.layer.addSublayer(LCHandleLight(outline, size, mode, rgb, intensity, speed, length))
+    }
+}
+
 enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     case capsule = 0
     // Raw value 1 was the droplet style, removed; stored values
@@ -52,9 +118,11 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     static func fromStoredRawValue(_ raw: Int) -> LCFloatingReturnStyle {
         Self(rawValue: raw) ?? .capsule
     }
-    func size(scale: Double, capsuleWidth: Double = 22, capsuleHeight: Double = 66) -> CGSize {
+    func size(scale: Double, capsuleWidth: Double = 22, capsuleHeight: Double = 66, bead: LCBeadGeometry? = nil) -> CGSize {
         switch self {
-        case .bead: return CGSize(width: (22 * scale).rounded(), height: (80 * scale).rounded())
+        case .bead:
+            if let bead { return LCBeadSize(bead, scale) }
+            return CGSize(width: (22 * scale).rounded(), height: (80 * scale).rounded())
         case .capsule, .dots:
             return CGSize(width: min(40, max(14, capsuleWidth)).rounded(),
                           height: min(110, max(36, capsuleHeight)).rounded())
@@ -101,15 +169,18 @@ enum LCFloatingReturnAppearance: Int, CaseIterable, Identifiable {
 /// and matched by the guest-side UIKit implementation: chrome material,
 /// continuous corners, hairline border, soft shadow.
 private struct LCBeadShape: Shape {
+    let geometry: LCBeadGeometry
     let rightSide: Bool
 
     func path(in rect: CGRect) -> Path {
-        Path(LCBeadOutline(rect.size, rightSide).cgPath)
+        Path(LCBeadOutline(rect.size, rightSide, geometry).cgPath)
             .offsetBy(dx: rect.minX, dy: rect.minY)
     }
 }
 
 struct LCFloatingReturnButtonView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var design = LCHandleSettings()
     let style: LCFloatingReturnStyle
     let scale: Double
     let rightSide: Bool
@@ -121,7 +192,7 @@ struct LCFloatingReturnButtonView: View {
 
     var body: some View {
         let size = style.size(scale: scale, capsuleWidth: capsuleWidth,
-                              capsuleHeight: capsuleHeight)
+                              capsuleHeight: capsuleHeight, bead: design.geometry)
         let cornerRadius = size.width * 0.5
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let iconName = iconSystemName ?? (style == .circle ? "house.fill"
@@ -136,7 +207,7 @@ struct LCFloatingReturnButtonView: View {
             .frame(width: size.width, height: size.height)
         Group {
             if style == .bead {
-                let bead = LCBeadShape(rightSide: rightSide)
+                let bead = LCBeadShape(geometry: design.geometry, rightSide: rightSide)
                 icon.background(.ultraThinMaterial, in: bead)
                     .overlay(bead.stroke(.white.opacity(0.4), lineWidth: 0.7))
             } else if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
@@ -146,6 +217,19 @@ struct LCFloatingReturnButtonView: View {
                     .background(.ultraThinMaterial, in: shape)
                     .overlay(shape.stroke(Color(uiColor: .separator).opacity(0.6),
                                           lineWidth: 0.5))
+            }
+        }
+        .overlay {
+            if design.mode != 0 && !reduceMotion {
+                let outline = style == .bead
+                    ? LCBeadOutline(size, rightSide, design.geometry)
+                    : UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cornerRadius)
+                LCHandleLightView(outline: outline, size: size, mode: design.mode,
+                                  rgb: design.rgb, intensity: design.intensity,
+                                  speed: design.speed, length: design.length)
+                    .equatable()
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(false)
             }
         }
         .contentShape(shape)
@@ -159,6 +243,7 @@ struct LCFloatingReturnButtonView: View {
 /// to the apps tab; drag repositions and snaps to an edge, sharing the
 /// position with the guest-side button.
 struct LCFloatingReturnHostOverlay: View {
+    var design = LCHandleSettings()
     @EnvironmentObject private var sharedModel: SharedModel
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault)
     private var enabled = true
@@ -195,7 +280,7 @@ struct LCFloatingReturnHostOverlay: View {
             GeometryReader { geometry in
                 let style = LCFloatingReturnStyle.fromStoredRawValue(styleRaw)
                 let size = style.size(scale: scale, capsuleWidth: capsuleWidth,
-                                      capsuleHeight: capsuleHeight)
+                                      capsuleHeight: capsuleHeight, bead: design.geometry)
                 let margin = style.effectiveEdgeMargin(stored: edgeMargin)
                 let x = rightSide
                     ? geometry.size.width - size.width / 2 - margin
@@ -270,6 +355,7 @@ struct LCFloatingReturnHostOverlay: View {
 // MARK: - Settings page
 
 struct LCFloatingReturnSettingsView: View {
+    var design = LCHandleSettings()
     @EnvironmentObject private var sharedModel: SharedModel
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault)
     private var enabled = true
@@ -347,6 +433,14 @@ struct LCFloatingReturnSettingsView: View {
                     Text("lc.floatingReturn.appearance".loc)
                 }
                 .pickerStyle(.segmented)
+                NavigationLink {
+                    LCHandleEditor(style: style, scale: scale, rightSide: rightSide,
+                                   capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight,
+                                   appearance: appearance, opacity: opacity)
+                } label: {
+                    Label((style == .bead ? "lc.handle.design" : "lc.handle.effects").loc,
+                          systemImage: "slider.horizontal.3")
+                }
                 if style == .capsule || style == .dots {
                     HStack {
                         Text("lc.floatingReturn.capsuleWidth".loc)
@@ -439,6 +533,7 @@ struct LCFloatingReturnSettingsView: View {
                             titleVisibility: .visible) {
             Button("lc.floatingReturn.reset".loc, role: .destructive) {
                 LCFloatingReturnPrefs.resetToDefaults()
+                design.reset()
                 // Removing keys does not refresh @AppStorage in place, so
                 // mirror the defaults into the bound values as well.
                 enabled = true
@@ -489,5 +584,101 @@ struct LCFloatingReturnSettingsView: View {
                     hiddenApps.sorted(), forKey: LCFloatingReturnPrefs.hiddenAppsKey)
             }
         )
+    }
+}
+
+// Keep the preview above the scrolling controls, including on small screens.
+private struct LCHandleEditor: View {
+    let style: LCFloatingReturnStyle
+    let scale: Double
+    let rightSide: Bool
+    let capsuleWidth: Double
+    let capsuleHeight: Double
+    let appearance: LCFloatingReturnAppearance
+    let opacity: Double
+    var design = LCHandleSettings()
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
+        HStack {
+            Text(title.loc)
+            Slider(value: value, in: range, step: step).accessibilityLabel(Text(title.loc))
+            Text(step >= 1 ? "\(Int(value.wrappedValue.rounded())) pt" : "\(Int((value.wrappedValue * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .frame(width: 54, alignment: .trailing)
+        }
+    }
+
+    private var lightColor: Binding<Color> {
+        Binding(get: {
+            Color(.sRGB, red: Double(design.rgb >> 16 & 255) / 255,
+                  green: Double(design.rgb >> 8 & 255) / 255, blue: Double(design.rgb & 255) / 255)
+        }, set: { color in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: nil) else { return }
+            func byte(_ v: CGFloat) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
+            design.rgb = (byte(r) << 16) | (byte(g) << 8) | byte(b)
+        })
+    }
+
+    var body: some View {
+        let height = style.size(scale: scale, capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight,
+                                bead: design.geometry).height
+        let limit: CGFloat = verticalSizeClass == .compact ? 86 : 160
+        VStack(spacing: 0) {
+            LCFloatingReturnButtonView(style: style, scale: scale, rightSide: rightSide,
+                                       capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight)
+                .environment(\.colorScheme, appearance.colorScheme ?? scheme)
+                .opacity(opacity)
+                .scaleEffect(min(1, limit / height), anchor: rightSide ? .trailing : .leading)
+                .frame(height: min(limit, max(86, height)))
+                .frame(maxWidth: .infinity, alignment: rightSide ? .trailing : .leading)
+                .padding(.vertical, 8)
+                .background(LinearGradient(colors: [.indigo.opacity(0.65), .cyan.opacity(0.5)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+            Form {
+                if style == .bead {
+                    Section("lc.handle.geometry".loc) {
+                        slider("lc.handle.width", design.$width, 14...34, 1)
+                        slider("lc.handle.height", design.$height, 56...140, 2)
+                        slider("lc.handle.corner", design.$corner, 0.55...1, 0.01)
+                        slider("lc.handle.curve", design.$curve, 0.4...2, 0.05)
+                        slider("lc.handle.extensionRatio", design.$extensionRatio, 0.4...2.5, 0.05)
+                        slider("lc.handle.base", design.$base, 0...16, 1)
+                        slider("lc.handle.softness", design.$softness, 0.4...1.6, 0.05)
+                    }
+                }
+                Section {
+                    Picker("lc.handle.mode".loc, selection: design.$mode) {
+                        Text("lc.handle.off".loc).tag(0)
+                        Text("lc.handle.breathe".loc).tag(1)
+                        Text("lc.handle.flow".loc).tag(2)
+                        Text("lc.handle.orbit".loc).tag(3)
+                    }
+                    .pickerStyle(.segmented)
+                    if design.mode != 0 {
+                        ColorPicker("lc.handle.rgb".loc, selection: lightColor, supportsOpacity: false)
+                        slider("lc.handle.intensity", design.$intensity, 0.1...1, 0.05)
+                        slider("lc.handle.speed", design.$speed, 0.5...2, 0.1)
+                        if design.mode != 3 {
+                            slider("lc.handle.length", design.$length, 10...100, 1)
+                        }
+                    }
+                } header: {
+                    Text("lc.handle.effects".loc)
+                } footer: {
+                    if reduceMotion && design.mode != 0 { Text("lc.handle.reduced".loc) }
+                }
+                if style == .bead {
+                    Button("lc.handle.reset".loc) { design.reset() }
+                } else {
+                    Button("lc.handle.resetLight".loc) { design.resetLight() }
+                }
+            }
+        }
+        .navigationTitle((style == .bead ? "lc.handle.design" : "lc.handle.effects").loc)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

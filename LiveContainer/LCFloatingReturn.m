@@ -78,6 +78,18 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+static LCBeadGeometry FRBeadGeometry(void) {
+    return (LCBeadGeometry){
+        .width = FRFloatPref(@"LCFloatingReturnWidth", 22, 14, 34),
+        .height = FRFloatPref(@"LCFloatingReturnHeight", 80, 56, 140),
+        .corner = FRFloatPref(@"LCFloatingReturnCorner", 0.83, 0.55, 1),
+        .curve = FRFloatPref(@"LCFloatingReturnCurve", 1, 0.4, 2),
+        .extensionRatio = FRFloatPref(@"LCFloatingReturnExtensionRatio", 1, 0.4, 2.5),
+        .base = FRFloatPref(@"LCFloatingReturnBase", 0, 0, 16),
+        .softness = FRFloatPref(@"LCFloatingReturnSoftness", 1, 0.4, 1.6),
+    };
+}
+
 #pragma mark - Overlay views
 
 /// Full-screen container that only intercepts touches landing on the button.
@@ -219,6 +231,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
 @property (nonatomic, strong) UIView *shadowView;
 @property (nonatomic, strong) UIVisualEffectView *materialView;
 @property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) CALayer *handleLight;
 @property (nonatomic, assign) BOOL dragging;
 @property (nonatomic, strong) NSTimer *idleTimer;
 @property (nonatomic, assign) BOOL idle;
@@ -379,7 +392,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         return CGSizeMake(round(46.0 * scale), round(46.0 * scale));
     }
     if (style == LCFloatingReturnStyleBead) {
-        return CGSizeMake(round(22 * scale), round(80 * scale));
+        return LCBeadSize(FRBeadGeometry(), scale);
     }
     CGFloat width = FRFloatPref(kFRKeyCapsuleWidth, 22.0, 14.0, 40.0);
     CGFloat height = FRFloatPref(kFRKeyCapsuleHeight, 66.0, 36.0, 110.0);
@@ -416,8 +429,10 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size.width, size.height)
                                    cornerRadius:self.materialView.layer.cornerRadius].CGPath;
 
+    UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size}
+                                                       cornerRadius:size.width * .5];
     if (style == LCFloatingReturnStyleBead) {
-        UIBezierPath *outline = LCBeadOutline(size, rightSide);
+        outline = LCBeadOutline(size, rightSide, FRBeadGeometry());
         UIView *mask = [[UIView alloc] initWithFrame:(CGRect){CGPointZero, size}];
         CAShapeLayer *silhouette = [CAShapeLayer layer];
         silhouette.path = outline.CGPath;
@@ -428,6 +443,17 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         self.shadowView.layer.shadowPath = outline.CGPath;
     } else {
         self.materialView.maskView = nil;
+    }
+    [self.handleLight removeFromSuperlayer];
+    self.handleLight = nil;
+    NSInteger mode = FRIntPref(@"LCFloatingReturnMode", 0, 0, 3);
+    if (mode && !UIAccessibilityIsReduceMotionEnabled()) {
+        self.handleLight = LCHandleLight(outline, size, mode,
+            FRIntPref(@"LCFloatingReturnRgb", 3709439, 0, 16777215),
+            FRFloatPref(@"LCFloatingReturnIntensity", 0.55, 0.1, 1),
+            FRFloatPref(@"LCFloatingReturnSpeed", 1, 0.5, 2),
+            FRFloatPref(@"LCFloatingReturnLength", 56, 10, 100));
+        [self.button.layer addSublayer:self.handleLight];
     }
     if (style == LCFloatingReturnStyleBead || style == LCFloatingReturnStyleDots) {
         self.iconView.image = LCHandleGlyph(size, style == LCFloatingReturnStyleBead);
@@ -501,7 +527,9 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         return;
     }
     self.idle = YES;
-    [UIView animateWithDuration:0.4 animations:^{ [self applyAppearance]; }];
+    CGFloat active = FRFloatPref(kFRKeyOpacity, 0.78, 0.25, 1.0);
+    CGFloat faded = MIN(active, FRFloatPref(kFRKeyIdleOpacity, 0.35, 0.1, 1.0));
+    [UIView animateWithDuration:0.4 animations:^{ self.button.alpha = faded; }];
 }
 
 - (void)wakeFromIdle {
@@ -509,7 +537,8 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     self.idleTimer = nil;
     if (self.idle) {
         self.idle = NO;
-        [UIView animateWithDuration:0.2 animations:^{ [self applyAppearance]; }];
+        CGFloat active = FRFloatPref(kFRKeyOpacity, 0.78, 0.25, 1.0);
+        [UIView animateWithDuration:0.2 animations:^{ self.button.alpha = active; }];
     }
 }
 
@@ -591,6 +620,10 @@ void LCFloatingReturnInstall(void) {
                             [manager installIfPossible];
                         }];
     }
+    [center addObserverForName:UIAccessibilityReduceMotionStatusDidChangeNotification
+                         object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        [manager applyAppearance];
+    }];
     [center addObserverForName:UISceneDidDisconnectNotification object:nil
                          queue:NSOperationQueue.mainQueue
                     usingBlock:^(NSNotification *note) {
