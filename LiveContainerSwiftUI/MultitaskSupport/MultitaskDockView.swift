@@ -793,7 +793,19 @@ class AppInfoProvider {
 
     func closeAllTasks(_ tasks: [DockAppModel]) {
         guard tasks.contains(where: { task in apps.contains { $0 === task } }) else { return }
-        returnToContainer()
+        // Reveal the host before termination invalidates any remote scene.
+        // Do not queue minimize animations while the guests are exiting.
+        activate(nil)
+        UIView.performWithoutAnimation {
+            DataManager.shared.model.selectedTab = .apps
+            for app in apps {
+                guard let view = app.view else { continue }
+                view.layer.removeAllAnimations()
+                view.isHidden = true
+                view.transform = .identity
+                view.alpha = 1
+            }
+        }
         for app in tasks {
             closeApp(app)
         }
@@ -1364,13 +1376,18 @@ struct AppIconView: View {
                         .padding(.bottom, 2)
                 }
             }
-            .overlay(alignment: .bottomLeading) {
+            .overlay {
                 if isActive {
                     RoundedRectangle(cornerRadius: iconSize * 0.22)
                         .strokeBorder(Color.accentColor, lineWidth: 2)
+                }
+            }
+            .overlay {
+                if isActive {
                     Circle().fill(Color(red: 0.16, green: 0.84, blue: 0.38))
                         .frame(width: 9, height: 9)
                         .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                        .position(x: 6, y: iconSize - 6)
                 }
             }
             .opacity(closing ? 0.45 : 1)

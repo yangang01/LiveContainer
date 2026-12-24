@@ -389,14 +389,19 @@
         MultitaskDockManager *dock = [MultitaskDockManager shared];
         [dock removeRunningApp:self.dataUUID];
         
-        self.view.layer.masksToBounds = NO;
-        [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
-            self.view.hidden = YES;
-        } completion:^(BOOL b){
+        if (self.view.hidden) {
+            // Batch close and background tasks already have no visible window.
             [self removeGuestView];
-            [MultitaskDockManager.shared refreshMultitaskRestoreButton];
-        }];
-        
+        } else {
+            self.view.layer.masksToBounds = NO;
+            [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
+                self.view.hidden = YES;
+            } completion:^(BOOL b){
+                [self removeGuestView];
+                [MultitaskDockManager.shared refreshMultitaskRestoreButton];
+            }];
+        }
+
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];
         }
