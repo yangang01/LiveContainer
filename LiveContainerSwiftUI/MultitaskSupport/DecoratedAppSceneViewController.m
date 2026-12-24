@@ -440,13 +440,6 @@
     });
 }
 
-- (void)removeGuestView {
-    self.appSceneVC.delegate = nil;
-    [self willMoveToParentViewController:nil];
-    [self.view removeFromSuperview];
-    [self removeFromParentViewController];
-}
-
 - (void)appSceneVC:(AppSceneViewController*)vc didInitializeWithError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.didExit && !error) return;
