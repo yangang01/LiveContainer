@@ -389,18 +389,7 @@
         MultitaskDockManager *dock = [MultitaskDockManager shared];
         [dock removeRunningApp:self.dataUUID];
         
-        if (self.view.hidden) {
-            // Batch close and background tasks already have no visible window.
-            [self removeGuestView];
-        } else {
-            self.view.layer.masksToBounds = NO;
-            [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
-                self.view.hidden = YES;
-            } completion:^(BOOL b){
-                [self removeGuestView];
-                [MultitaskDockManager.shared refreshMultitaskRestoreButton];
-            }];
-        }
+        [self removeGuestView];
 
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];

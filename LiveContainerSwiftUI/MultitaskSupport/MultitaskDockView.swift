@@ -461,8 +461,14 @@ class AppInfoProvider {
             }
             
             if self.apps.isEmpty {
-                self.hideDock()
-            } else if self.isVisible {
+                if self.hostingController?.view.alpha == 0 {
+                    // Already hidden during a manual close. Avoid a late animation
+                    // completion hiding the Dock after a quick relaunch.
+                    self.isVisible = false
+                } else {
+                    self.hideDock()
+                }
+            } else if self.isVisible && self.apps.contains(where: { !self.pendingClose.contains($0.id) }) {
                 self.updateDockFrame()
             }
             self.refreshMultitaskRestoreButton()
@@ -615,7 +621,8 @@ class AppInfoProvider {
     
     // Find and bring corresponding multitask view to front
     func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              !apps.contains(where: { $0.appUUID == uuid && pendingClose.contains($0.id) }) else {
             return false
         }
 
@@ -739,6 +746,7 @@ class AppInfoProvider {
         
         DispatchQueue.main.async {
             self.apps.append(appModel)
+            if self.isVisible { self.hostingController?.view.alpha = 1 }
             self.activate(self.activeApp)
             
             if self.apps.count == 1 {
@@ -762,22 +770,46 @@ class AppInfoProvider {
         minimizeAllWindows()
     }
 
+    private func showHomeAfterClose() {
+        activate(nil)
+        UIView.performWithoutAnimation {
+            if DataManager.shared.model.selectedTab != .apps {
+                DataManager.shared.model.selectedTab = .apps
+            }
+            for app in apps {
+                guard let view = app.view else { continue }
+                view.layer.removeAllAnimations()
+                view.isHidden = true
+                view.transform = .identity
+                view.alpha = 1
+            }
+        }
+    }
+
     private func restorePreviousTask() {
         let enabled = LCUtils.appGroupUserDefault.object(forKey: "LCRestorePreviousTask") as? Bool ?? true
         if enabled {
             for id in recentTasks {
                 guard !pendingClose.contains(id),
                       let task = apps.first(where: { $0.id == id }),
-                      let controller = task.view?._viewDelegate() as? DecoratedAppSceneViewController,
+                      let view = task.view, view.superview === windowHostingView,
+                      let controller = view._viewDelegate() as? DecoratedAppSceneViewController,
                       controller.appSceneVC?.isAppRunning == true else { continue }
-                if activeApp === task {
+                UIView.performWithoutAnimation {
+                    if let pip = PiPManager.shared, pip.isPiP(withDecoratedVC: controller) {
+                        pip.stopPiP()
+                    }
+                    view.layer.removeAllAnimations()
+                    view.transform = .identity
+                    view.alpha = 1
+                    view.isHidden = false
+                    windowHostingView.bringSubviewToFront(view)
                     activate(task)
-                    return
                 }
-                if bringMultitaskViewToFront(uuid: task.appUUID) { return }
+                return
             }
         }
-        returnToContainer()
+        showHomeAfterClose()
     }
 
     func closeOtherApps(_ candidates: [DockAppModel], keeping app: DockAppModel) {
@@ -793,19 +825,7 @@ class AppInfoProvider {
 
     func closeAllTasks(_ tasks: [DockAppModel]) {
         guard tasks.contains(where: { task in apps.contains { $0 === task } }) else { return }
-        // Reveal the host before termination invalidates any remote scene.
-        // Do not queue minimize animations while the guests are exiting.
-        activate(nil)
-        UIView.performWithoutAnimation {
-            DataManager.shared.model.selectedTab = .apps
-            for app in apps {
-                guard let view = app.view else { continue }
-                view.layer.removeAllAnimations()
-                view.isHidden = true
-                view.transform = .identity
-                view.alpha = 1
-            }
-        }
+        showHomeAfterClose()
         for app in tasks {
             closeApp(app)
         }
@@ -816,7 +836,21 @@ class AppInfoProvider {
               let controller = app.view?._viewDelegate() as? DecoratedAppSceneViewController,
               pendingClose.insert(app.id).inserted else { return }
         let id = app.id
-        controller.closeWindow()
+        // Present the destination before the remote scene can turn black.
+        UIView.performWithoutAnimation {
+            app.view?.layer.removeAllAnimations()
+            app.view?.isHidden = true
+            if activeID == id { restorePreviousTask() }
+        }
+        if apps.allSatisfy({ pendingClose.contains($0.id) }) {
+            hostingController?.view.layer.removeAllAnimations()
+            hostingController?.view.alpha = 0
+        }
+        // Let the host commit its new frame before asking LiveProcess to exit.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak controller] in
+            guard self.pendingClose.contains(id) else { return }
+            controller?.closeWindow()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
             if self.pendingClose.contains(id) { self.slowClose.insert(id) }
         }
@@ -825,6 +859,7 @@ class AppInfoProvider {
             controller?.reconcilePendingClose()
             self.slowClose.remove(id)
             self.pendingClose.remove(id)
+            if !self.apps.isEmpty { self.hostingController?.view.alpha = 1 }
         }
     }
 
@@ -1264,7 +1299,10 @@ private struct DockReturnButton: View {
                         }
                     }
                     Button("lc.multitask.closeAllTasks".loc, role: .destructive) {
-                        dockManager.closeAllTasks(tasks)
+                        // Keep the menu preview attached until UIKit finishes dismissing it.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            dockManager.closeAllTasks(tasks)
+                        }
                     }
                 }
             }
@@ -1371,8 +1409,8 @@ struct AppIconView: View {
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(Color.black.opacity(0.75)))
-                        .frame(maxWidth: iconSize - (isActive ? 14 : 4))
-                        .padding(.leading, isActive ? 10 : 0)
+                        .frame(maxWidth: iconSize - (isActive ? 18 : 4))
+                        .padding(.leading, isActive ? 14 : 0)
                         .padding(.bottom, 2)
                 }
             }
@@ -1387,7 +1425,7 @@ struct AppIconView: View {
                     Circle().fill(Color(red: 0.16, green: 0.84, blue: 0.38))
                         .frame(width: 9, height: 9)
                         .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
-                        .position(x: 6, y: iconSize - 6)
+                        .position(x: 9, y: iconSize - 9)
                 }
             }
             .opacity(closing ? 0.45 : 1)
@@ -1401,7 +1439,9 @@ struct AppIconView: View {
             let others = dockManager.apps.filter { $0 !== app && $0.view != nil && !dockManager.pendingClose.contains($0.id) }
             Section {
                 Button("lc.multitask.closeThisApp".loc, role: .destructive) {
-                    dockManager.closeApp(app)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        dockManager.closeApp(app)
+                    }
                 }
                 if app.view != nil, !others.isEmpty {
                     Button(String.localizedStringWithFormat("lc.multitask.keepAndCloseOthers".loc, others.count), role: .destructive) {

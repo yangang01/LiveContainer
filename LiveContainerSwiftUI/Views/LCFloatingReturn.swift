@@ -38,19 +38,24 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     // Raw value 1 was the droplet style, removed; stored values
     // migrate to capsule (see `fromStoredRawValue`).
     case circle = 2
+    case bead = 3
+    case dots = 4
     var id: Int { rawValue }
     var displayName: String {
         switch self {
         case .capsule: return "lc.floatingReturn.style.capsule".loc
         case .circle: return "lc.floatingReturn.style.circle".loc
+        case .bead: return "lc.floatingReturn.style.bead".loc
+        case .dots: return "lc.floatingReturn.style.dots".loc
         }
     }
     static func fromStoredRawValue(_ raw: Int) -> LCFloatingReturnStyle {
-        raw == circle.rawValue ? .circle : .capsule
+        Self(rawValue: raw) ?? .capsule
     }
     func size(scale: Double, capsuleWidth: Double = 22, capsuleHeight: Double = 66) -> CGSize {
         switch self {
-        case .capsule:
+        case .bead: return CGSize(width: (22 * scale).rounded(), height: (80 * scale).rounded())
+        case .capsule, .dots:
             return CGSize(width: min(40, max(14, capsuleWidth)).rounded(),
                           height: min(110, max(36, capsuleHeight)).rounded())
         case .circle: return CGSize(width: (46 * scale).rounded(), height: (46 * scale).rounded())
@@ -58,7 +63,8 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     }
     var edgeMargin: CGFloat {
         switch self {
-        case .capsule: return 5
+        case .capsule, .dots: return 5
+        case .bead: return 0
         case .circle: return 10
         }
     }
@@ -94,6 +100,15 @@ enum LCFloatingReturnAppearance: Int, CaseIterable, Identifiable {
 /// The button's visual, shared by the settings preview and the host overlay
 /// and matched by the guest-side UIKit implementation: chrome material,
 /// continuous corners, hairline border, soft shadow.
+private struct LCBeadShape: Shape {
+    let rightSide: Bool
+
+    func path(in rect: CGRect) -> Path {
+        Path(LCBeadOutline(rect.size, rightSide).cgPath)
+            .offsetBy(dx: rect.minX, dy: rect.minY)
+    }
+}
+
 struct LCFloatingReturnButtonView: View {
     let style: LCFloatingReturnStyle
     let scale: Double
@@ -111,13 +126,20 @@ struct LCFloatingReturnButtonView: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let iconName = iconSystemName ?? (style == .circle ? "house.fill"
                                         : (rightSide ? "chevron.left" : "chevron.right"))
-        let icon = Image(systemName: iconName)
+        let glyph = style == .dots || style == .bead
+            ? Image(uiImage: LCHandleGlyph(size, style == .bead)).renderingMode(.template)
+            : Image(systemName: iconName)
+        let icon = glyph
             .font(.system(size: min(27, max(10, (style == .circle ? 19 : 13) * scale)),
                           weight: .semibold))
             .foregroundStyle(.primary)
             .frame(width: size.width, height: size.height)
         Group {
-            if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
+            if style == .bead {
+                let bead = LCBeadShape(rightSide: rightSide)
+                icon.background(.ultraThinMaterial, in: bead)
+                    .overlay(bead.stroke(.white.opacity(0.4), lineWidth: 0.7))
+            } else if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
                 icon.glassEffect(.regular.interactive(), in: shape)
             } else {
                 icon
@@ -325,7 +347,7 @@ struct LCFloatingReturnSettingsView: View {
                     Text("lc.floatingReturn.appearance".loc)
                 }
                 .pickerStyle(.segmented)
-                if style == .capsule {
+                if style == .capsule || style == .dots {
                     HStack {
                         Text("lc.floatingReturn.capsuleWidth".loc)
                         Slider(value: $capsuleWidth, in: 14...40, step: 1)

@@ -17,6 +17,7 @@
 
 @import UIKit;
 #import "LCFloatingReturn.h"
+#import "LCFloatingReturnDesign.h"
 #import "utils.h"
 #import "LCSharedUtils.h"
 #import <math.h>
@@ -40,6 +41,8 @@ typedef NS_ENUM(NSInteger, LCFloatingReturnStyle) {
     LCFloatingReturnStyleCapsule = 0,
     // 1 was the droplet style, removed; stored values read as capsule.
     LCFloatingReturnStyleCircle = 2,
+    LCFloatingReturnStyleBead = 3,
+    LCFloatingReturnStyleDots = 4,
 };
 
 static NSUserDefaults *FRPrefs(void) {
@@ -63,8 +66,9 @@ static CGFloat FRFloatPref(NSString *key, CGFloat fallback, CGFloat lo, CGFloat 
 
 static LCFloatingReturnStyle FRStylePref(void) {
     id value = [FRPrefs() objectForKey:kFRKeyStyle];
-    return [value isKindOfClass:NSNumber.class] && [value integerValue] == 2
-        ? LCFloatingReturnStyleCircle : LCFloatingReturnStyleCapsule;
+    NSInteger raw = [value isKindOfClass:NSNumber.class] ? [value integerValue] : 0;
+    return raw >= LCFloatingReturnStyleCircle && raw <= LCFloatingReturnStyleDots
+        ? (LCFloatingReturnStyle)raw : LCFloatingReturnStyleCapsule;
 }
 
 static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSInteger hi) {
@@ -374,6 +378,9 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     if (style == LCFloatingReturnStyleCircle) {
         return CGSizeMake(round(46.0 * scale), round(46.0 * scale));
     }
+    if (style == LCFloatingReturnStyleBead) {
+        return CGSizeMake(round(22 * scale), round(80 * scale));
+    }
     CGFloat width = FRFloatPref(kFRKeyCapsuleWidth, 22.0, 14.0, 40.0);
     CGFloat height = FRFloatPref(kFRKeyCapsuleHeight, 66.0, 36.0, 110.0);
     return CGSizeMake(round(width), round(height));
@@ -409,6 +416,25 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size.width, size.height)
                                    cornerRadius:self.materialView.layer.cornerRadius].CGPath;
 
+    if (style == LCFloatingReturnStyleBead) {
+        UIBezierPath *outline = LCBeadOutline(size, rightSide);
+        UIView *mask = [[UIView alloc] initWithFrame:(CGRect){CGPointZero, size}];
+        CAShapeLayer *silhouette = [CAShapeLayer layer];
+        silhouette.path = outline.CGPath;
+        silhouette.fillColor = UIColor.blackColor.CGColor;
+        [mask.layer addSublayer:silhouette];
+        self.materialView.layer.cornerRadius = 0;
+        self.materialView.maskView = mask;
+        self.shadowView.layer.shadowPath = outline.CGPath;
+    } else {
+        self.materialView.maskView = nil;
+    }
+    if (style == LCFloatingReturnStyleBead || style == LCFloatingReturnStyleDots) {
+        self.iconView.image = LCHandleGlyph(size, style == LCFloatingReturnStyleBead);
+        self.iconView.tintColor = [UIColor.labelColor colorWithAlphaComponent:0.8];
+        return;
+    }
+
     CGFloat symbolPt = FRClamp((style == LCFloatingReturnStyleCircle ? 19.0 : 13.0) * scale,
                                10.0, 27.0);
     UIImageSymbolConfiguration *cfg =
@@ -432,7 +458,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     CGSize size = [self buttonSizeForStyle:style scale:scale];
     UIEdgeInsets safe = self.hostView.safeAreaInsets;
 
-    CGFloat margin = style == LCFloatingReturnStyleCapsule ? 5.0 : 10.0;
+    CGFloat margin = style == LCFloatingReturnStyleCircle ? 10.0 : (style == LCFloatingReturnStyleBead ? 0 : 5.0);
     CGFloat storedMargin = FRFloatPref(kFRKeyEdgeMargin, -1.0, -1.0, 20.0);
     if (storedMargin >= 0.0) margin = storedMargin;
     CGFloat x = rightSide ? bounds.size.width - size.width - margin : margin;
