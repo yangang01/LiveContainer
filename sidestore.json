@@ -1,0 +1,94 @@
+{
+  "apps": [
+    {
+      "appPermissions": {
+        "entitlements": [
+          "application-identifier",
+          "com.apple.developer.healthkit",
+          "com.apple.developer.healthkit.access",
+          "com.apple.developer.healthkit.background-delivery",
+          "com.apple.developer.kernel.increased-memory-limit",
+          "com.apple.developer.team-identifier",
+          "com.apple.security.application-groups",
+          "get-task-allow",
+          "keychain-access-groups"
+        ],
+        "privacy": {
+          "NFCReaderUsageDescription": "The guest app is requesting for this permission.",
+          "NSAlarmKitUsageDescription": "The guest app is requesting for this permission.",
+          "NSAppleMusicUsageDescription": "The guest app is requesting for this permission.",
+          "NSBluetoothAlwaysUsageDescription": "The guest app is requesting for this permission.",
+          "NSBluetoothPeripheralUsageDescription": "The guest app is requesting for this permission.",
+          "NSCalendarsFullAccessUsageDescription": "The guest app is requesting for this permission.",
+          "NSCalendarsWriteOnlyAccessUsageDescription": "The guest app is requesting for this permission.",
+          "NSCameraUsageDescription": "The guest app is requesting for this permission.",
+          "NSContactsUsageDescription": "The guest app is requesting for this permission.",
+          "NSFaceIDUsageDescription": "The guest app is requesting for this permission.",
+          "NSFallDetectionUsageDescription": "The guest app is requesting for this permission.",
+          "NSGKFriendListUsageDescription": "The guest app is requesting for this permission.",
+          "NSHealthClinicalHealthRecordsShareUsageDescription": "The guest app is requesting for this permission.",
+          "NSHealthShareUsageDescription": "The guest app is requesting for this permission.",
+          "NSHealthUpdateUsageDescription": "The guest app is requesting for this permission.",
+          "NSHomeKitUsageDescription": "The guest app is requesting for this permission.",
+          "NSIdentityUsageDescription": "The guest app is requesting for this permission.",
+          "NSLocalNetworkUsageDescription": "The guest app is requesting for this permission.",
+          "NSLocationAlwaysAndWhenInUseUsageDescription": "The guest app is requesting for this permission.",
+          "NSLocationTemporaryUsageDescriptionDictionary": "The guest app is requesting for this permission.",
+          "NSLocationUsageDescription": "The guest app is requesting for this permission.",
+          "NSLocationWhenInUseUsageDescription": "The guest app is requesting for this permission.",
+          "NSMicrophoneUsageDescription": "The guest app is requesting for this permission.",
+          "NSMotionUsageDescription": "The guest app is requesting for this permission.",
+          "NSNearbyInteractionAllowOnceUsageDescription": "The guest app is requesting for this permission.",
+          "NSNearbyInteractionUsageDescription": "The guest app is requesting for this permission.",
+          "NSPhotoLibraryAddUsageDescription": "The guest app is requesting for this permission.",
+          "NSPhotoLibraryUsageDescription": "The guest app is requesting for this permission.",
+          "NSRemindersFullAccessUsageDescription": "The guest app is requesting for this permission.",
+          "NSSensorKitUsageDescription": "The guest app is requesting for this permission.",
+          "NSSiriUsageDescription": "The guest app is requesting for this permission.",
+          "NSSpeechRecognitionUsageDescription": "The guest app is requesting for this permission.",
+          "NSUserTrackingUsageDescription": "The guest app is requesting for this permission."
+        }
+      },
+      "bundleIdentifier": "com.kdt.livecontainer",
+      "developerName": "yangang01",
+      "downloadURL": "https://github.com/yangang01/LiveContainer/releases/download/v1.0.7/LiveContainer%2BSideStore.ipa",
+      "iconURL": "https://raw.githubusercontent.com/yangang01/LiveContainer/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png",
+      "localizedDescription": "LiveContainer+SideStore 正式版，跟踪 yangang01/LiveContainer 的正式发布。",
+      "name": "LiveContainer+SideStore",
+      "size": 22564029,
+      "version": "3.8.16",
+      "versionDate": "2026-12-19T11:21:13Z",
+      "versionDescription": "**Full Changelog**: https://github.com/yangang01/LiveContainer/compare/v1.0.4-pre1...v1.0.7",
+      "versions": [
+        {
+          "buildVersion": "3.8.16",
+          "date": "2026-12-19T11:21:13Z",
+          "downloadURL": "https://github.com/yangang01/LiveContainer/releases/download/v1.0.7/LiveContainer%2BSideStore.ipa",
+          "localizedDescription": "**Full Changelog**: https://github.com/yangang01/LiveContainer/compare/v1.0.4-pre1...v1.0.7",
+          "marketingVersion": "v1.0.7",
+          "minOSVersion": "15.0",
+          "sha256": "a778c0e5cb01f38d88beca91a35ebc81e3f17c06149627c75c35bc407972ec40",
+          "size": 22564029,
+          "version": "3.8.16"
+        },
+        {
+          "buildVersion": "3.8.15",
+          "date": "2026-12-17T03:35:15Z",
+          "downloadURL": "https://github.com/yangang01/LiveContainer/releases/download/1.0.6/LiveContainer%2BSideStore.ipa",
+          "localizedDescription": "- 统一微珠设置入口。从 LiveContainer 设置、微珠侧边栏齿轮或长按微珠，都能打开同一个原生设置页。返回后保留原来的 Tab。\r\n- 整合 LiveContainer Dock。微珠和 Dock 共用一个多任务开关。选中 LiveContainer Dock 后才显示原生「Dock 设置」。两种界面可以来回切换，各自的配置和正在运行的任务都会保留。\r\n- 优化设置期间的窗口切换。进入设置时先收起 Guest 和 Dock，避免它们盖住设置页。退出时，仅在原任务仍在运行且多任务仍开启时恢复该任务。\r\n- 修复误触与闪屏。长按微珠后松手不会再触发单击，连续操作也不会重复打开设置。Guest 在设置期间退出时会跳过翻页动画，避免画面一闪而过。",
+          "marketingVersion": "1.0.6",
+          "minOSVersion": "15.0",
+          "sha256": "b28f8f5059538c9c221f2975a9d780093cc8c5fc39cd1dfccb4ee8f7e48b8d93",
+          "size": 22914203,
+          "version": "3.8.15"
+        }
+      ]
+    }
+  ],
+  "iconURL": "https://raw.githubusercontent.com/yangang01/LiveContainer/main/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png",
+  "identifier": "yangang01.LiveContainer.sidestore",
+  "name": "LiveContainer+SideStore · 正式版",
+  "news": [],
+  "sourceURL": "https://raw.githubusercontent.com/yangang01/LiveContainer/altstore/sidestore.json",
+  "website": "https://github.com/yangang01/LiveContainer/releases"
+}
