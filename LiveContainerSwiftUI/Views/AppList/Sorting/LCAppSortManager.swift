@@ -197,3 +197,83 @@ class LCAppSortManager: ObservableObject {
     }
     
 }
+
+extension LCAppSortManager {
+    func layoutSlots(_ filteredApps: [LCAppModel]) -> [LCAppModel?] {
+        var visibleById: [String: LCAppModel] = [:]
+        for app in filteredApps {
+            if let id = getUniqueIdentifier(for: app) {
+                visibleById[id] = app
+            }
+        }
+        var slots: [LCAppModel?] = []
+        var placedIds = Set<String>()
+        for entry in customSortOrder {
+            if entry.isEmpty {
+                slots.append(nil)
+            } else if let app = visibleById[entry], !placedIds.contains(entry) {
+                placedIds.insert(entry)
+                slots.append(app)
+            }
+            // Entries for hidden or uninstalled apps take no slot.
+        }
+        // Apps missing from the saved layout (new installs) land in the
+        // first empty slot, or at the end when there is none. This is
+        // computed on every render, so it is stable, and entering edit
+        // mode materializes it into the saved layout.
+        var unplaced = filteredApps.filter { app in
+            guard let id = getUniqueIdentifier(for: app) else {
+                return true
+            }
+            return !placedIds.contains(id)
+        }
+        for index in slots.indices where slots[index] == nil && !unplaced.isEmpty {
+            slots[index] = unplaced.removeFirst()
+        }
+        slots.append(contentsOf: unplaced.map { Optional($0) })
+        while let last = slots.last, last == nil {
+            slots.removeLast()
+        }
+        return slots
+    }
+
+    // Replace only occupied cells. Hidden apps have their own compact section.
+    func saveOrder(_ visible: [LCAppModel], hidden: [LCAppModel]) {
+        let model = DataManager.shared.model
+        let slots = layoutSlots(model.apps)
+        var apps = visible.makeIterator()
+        let ids = slots.map { slot -> String in
+            guard slot != nil, let app = apps.next() else { return "" }
+            return getUniqueIdentifier(for: app) ?? ""
+        }
+        let hiddenIDs = (model.isHiddenAppUnlocked ? hidden : []).compactMap { getUniqueIdentifier(for: $0) }
+        let retained = Set(ids + hiddenIDs)
+        customSortOrder = ids + hiddenIDs + customSortOrder.filter { !$0.isEmpty && !retained.contains($0) }
+        if appSortType != .custom { appSortType = .custom }
+    }
+
+    func moveActions(for app: LCAppModel) -> [UIAction] {
+        let model = DataManager.shared.model
+        let isHidden = model.hiddenApps.contains(app)
+        guard !isHidden || model.isHiddenAppUnlocked else { return [] }
+        let group = isHidden ? sortedHiddenApps : visibleOrder
+        guard let index = group.firstIndex(of: app) else { return [] }
+        var actions: [UIAction] = []
+        for top in [true, false] where index != (top ? 0 : group.count - 1) {
+            let title = top ? "lc.appList.sort.top".loc : "lc.appList.sort.bottom".loc
+            actions.append(UIAction(title: title, image: UIImage(systemName: top ? "arrow.up.to.line" : "arrow.down.to.line")) { _ in
+                guard !isHidden || model.isHiddenAppUnlocked else { return }
+                var list = isHidden ? self.sortedHiddenApps : self.visibleOrder
+                guard let source = list.firstIndex(of: app) else { return }
+                list.remove(at: source)
+                list.insert(app, at: top ? 0 : list.count)
+                self.saveOrder(isHidden ? self.visibleOrder : list, hidden: isHidden ? list : self.sortedHiddenApps)
+            })
+        }
+        return actions
+    }
+
+    private var visibleOrder: [LCAppModel] {
+        appSortType == .custom ? layoutSlots(sortedApps).compactMap { $0 } : sortedApps
+    }
+}

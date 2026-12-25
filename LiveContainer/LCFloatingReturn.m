@@ -43,9 +43,10 @@ typedef NS_ENUM(NSInteger, LCFloatingReturnStyle) {
     LCFloatingReturnStyleCircle = 2,
     LCFloatingReturnStyleDots = 4,
     LCFloatingReturnStyleSparkles = 5,
-    LCFloatingReturnStyleStack = 6,
-    LCFloatingReturnStyleMoon = 7,
-    LCFloatingReturnStylePlane = 8,
+    LCFloatingReturnStyleHeart = 9,
+    LCFloatingReturnStyleBolt = 10,
+    LCFloatingReturnStyleLeaf = 11,
+    LCFloatingReturnStyleWaveform = 12,
 };
 
 static NSUserDefaults *FRPrefs(void) {
@@ -70,12 +71,13 @@ static CGFloat FRFloatPref(NSString *key, CGFloat fallback, CGFloat lo, CGFloat 
 static LCFloatingReturnStyle FRStylePref(void) {
     id value = [FRPrefs() objectForKey:kFRKeyStyle];
     NSInteger raw = [value isKindOfClass:NSNumber.class] ? [value integerValue] : 0;
-    return raw == LCFloatingReturnStyleCircle || (raw >= LCFloatingReturnStyleDots && raw <= LCFloatingReturnStylePlane)
+    return raw == LCFloatingReturnStyleCircle || (raw >= LCFloatingReturnStyleDots && raw <= LCFloatingReturnStyleSparkles)
+        || (raw >= LCFloatingReturnStyleHeart && raw <= LCFloatingReturnStyleWaveform)
         ? (LCFloatingReturnStyle)raw : LCFloatingReturnStyleCapsule;
 }
 
 static BOOL FRRoundStyle(LCFloatingReturnStyle style) {
-    return style != LCFloatingReturnStyleCapsule && style != LCFloatingReturnStyleDots;
+    return style == LCFloatingReturnStyleCircle;
 }
 
 static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSInteger hi) {

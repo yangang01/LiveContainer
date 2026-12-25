@@ -313,41 +313,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
               manager.customSortOrder.contains("") else {
             return nil
         }
-        var visibleById: [String: LCAppModel] = [:]
-        for app in filteredApps {
-            if let id = manager.getUniqueIdentifier(for: app) {
-                visibleById[id] = app
-            }
-        }
-        var slots: [LCAppModel?] = []
-        var placedIds = Set<String>()
-        for entry in manager.customSortOrder {
-            if entry.isEmpty {
-                slots.append(nil)
-            } else if let app = visibleById[entry], !placedIds.contains(entry) {
-                placedIds.insert(entry)
-                slots.append(app)
-            }
-            // Entries for hidden or uninstalled apps take no slot.
-        }
-        // Apps missing from the saved layout (new installs) land in the
-        // first empty slot, or at the end when there is none. This is
-        // computed on every render, so it is stable, and entering edit
-        // mode materializes it into the saved layout.
-        var unplaced = filteredApps.filter { app in
-            guard let id = manager.getUniqueIdentifier(for: app) else {
-                return true
-            }
-            return !placedIds.contains(id)
-        }
-        for index in slots.indices where slots[index] == nil && !unplaced.isEmpty {
-            slots[index] = unplaced.removeFirst()
-        }
-        slots.append(contentsOf: unplaced.map { Optional($0) })
-        while let last = slots.last, last == nil {
-            slots.removeLast()
-        }
-        return slots
+        return manager.layoutSlots(filteredApps)
     }
 
     @ViewBuilder
@@ -1118,15 +1084,16 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         .font(.body.bold())
                     } else {
                     Menu {
-                        Picker("Sort by", selection: $sharedAppSortManager.appSortType) {
+                        Picker("Sort by", selection: Binding(
+                            get: { sharedAppSortManager.appSortType },
+                            set: { type in
+                                sharedAppSortManager.appSortType = type
+                                if type == .custom { customSortViewPresent = true }
+                            }
+                        )) {
                             ForEach(AppSortType.allCases, id: \.self) { sortType in
                                 Label(sortType.displayName, systemImage: sortType.systemImage)
                                     .tag(sortType)
-                            }
-                        }
-                        .onChange(of: sharedAppSortManager.appSortType) { newValue in
-                            if sharedAppSortManager.appSortType == .custom {
-                                customSortViewPresent = true
                             }
                         }
                         if sharedAppSortManager.appSortType == .custom {

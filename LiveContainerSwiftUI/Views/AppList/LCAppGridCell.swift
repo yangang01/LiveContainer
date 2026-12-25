@@ -253,6 +253,7 @@ struct LCAppGridCell: View {
             ]
         ))
 
+        actions.append(contentsOf: LCAppSortManager.shared.moveActions(for: model))
         actions.append(UIAction(
             title: "lc.tabView.settings".loc,
             image: UIImage(systemName: "gear")

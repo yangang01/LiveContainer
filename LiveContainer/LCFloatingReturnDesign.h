@@ -3,15 +3,16 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Persisted style IDs 1 and 3 are retired. Keep the preview and guest in sync.
+// Persisted style IDs 1, 3 and 6–8 are retired. Keep the preview and guest in sync.
 static inline NSString *LCReturnSymbol(NSInteger style, BOOL rightSide) {
     switch (style) {
         case 2: return @"house.fill";
         case 4: return @"ellipsis";
         case 5: return @"sparkles";
-        case 6: return @"square.stack.3d.up.fill";
-        case 7: return @"moon.stars.fill";
-        case 8: return @"paperplane.fill";
+        case 9: return @"heart.fill";
+        case 10: return @"bolt.fill";
+        case 11: return @"leaf.fill";
+        case 12: return @"waveform";
         default: return rightSide ? @"chevron.left" : @"chevron.right";
     }
 }

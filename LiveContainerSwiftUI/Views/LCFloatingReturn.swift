@@ -96,14 +96,16 @@ private struct LCHandleLightView: UIViewRepresentable {
 
 enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     case capsule = 0
-    // Retired values 1 and 3 fall back to capsule.
+    // Retired values 1, 3 and 6–8 fall back to capsule.
     case circle = 2
     case dots = 4
     case sparkles = 5
-    case stack = 6
-    case moon = 7
-    case plane = 8
-    var isRound: Bool { self != .capsule && self != .dots }
+    case heart = 9
+    case bolt = 10
+    case leaf = 11
+    case waveform = 12
+    var isRound: Bool { self == .circle }
+
     var id: Int { rawValue }
     var displayName: String {
         switch self {
@@ -111,9 +113,10 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
         case .circle: return "lc.floatingReturn.style.circle".loc
         case .dots: return "lc.floatingReturn.style.dots".loc
         case .sparkles: return "lc.floatingReturn.style.sparkles".loc
-        case .stack: return "lc.floatingReturn.style.stack".loc
-        case .moon: return "lc.floatingReturn.style.moon".loc
-        case .plane: return "lc.floatingReturn.style.plane".loc
+        case .heart: return "lc.floatingReturn.style.heart".loc
+        case .bolt: return "lc.floatingReturn.style.bolt".loc
+        case .leaf: return "lc.floatingReturn.style.leaf".loc
+        case .waveform: return "lc.floatingReturn.style.waveform".loc
         }
     }
     static func fromStoredRawValue(_ raw: Int) -> LCFloatingReturnStyle {
@@ -121,16 +124,16 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     }
     func size(scale: Double, capsuleWidth: Double = 22, capsuleHeight: Double = 66) -> CGSize {
         switch self {
-        case .capsule, .dots:
+        case .capsule, .dots, .sparkles, .heart, .bolt, .leaf, .waveform:
             return CGSize(width: min(40, max(14, capsuleWidth)).rounded(),
                           height: min(110, max(36, capsuleHeight)).rounded())
-        case .circle, .sparkles, .stack, .moon, .plane: return CGSize(width: (46 * scale).rounded(), height: (46 * scale).rounded())
+        case .circle: return CGSize(width: (46 * scale).rounded(), height: (46 * scale).rounded())
         }
     }
     var edgeMargin: CGFloat {
         switch self {
-        case .capsule, .dots: return 5
-        case .circle, .sparkles, .stack, .moon, .plane: return 10
+        case .capsule, .dots, .sparkles, .heart, .bolt, .leaf, .waveform: return 5
+        case .circle: return 10
         }
     }
     /// User-adjusted edge margin (0...20, twice the circle's
@@ -423,7 +426,7 @@ struct LCFloatingReturnSettingsView: View {
                         Text(design.motionName).foregroundStyle(.secondary)
                     }
                 }
-                if style == .capsule || style == .dots {
+                if !style.isRound {
                     HStack {
                         Text("lc.floatingReturn.capsuleWidth".loc)
                         Slider(value: $capsuleWidth, in: 14...40, step: 1)
