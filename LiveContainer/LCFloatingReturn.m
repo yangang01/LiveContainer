@@ -42,6 +42,10 @@ typedef NS_ENUM(NSInteger, LCFloatingReturnStyle) {
     // 1 was the droplet style, removed; stored values read as capsule.
     LCFloatingReturnStyleCircle = 2,
     LCFloatingReturnStyleDots = 4,
+    LCFloatingReturnStyleSparkles = 5,
+    LCFloatingReturnStyleStack = 6,
+    LCFloatingReturnStyleMoon = 7,
+    LCFloatingReturnStylePlane = 8,
 };
 
 static NSUserDefaults *FRPrefs(void) {
@@ -66,8 +70,12 @@ static CGFloat FRFloatPref(NSString *key, CGFloat fallback, CGFloat lo, CGFloat 
 static LCFloatingReturnStyle FRStylePref(void) {
     id value = [FRPrefs() objectForKey:kFRKeyStyle];
     NSInteger raw = [value isKindOfClass:NSNumber.class] ? [value integerValue] : 0;
-    return raw == LCFloatingReturnStyleCircle || raw == LCFloatingReturnStyleDots
+    return raw == LCFloatingReturnStyleCircle || (raw >= LCFloatingReturnStyleDots && raw <= LCFloatingReturnStylePlane)
         ? (LCFloatingReturnStyle)raw : LCFloatingReturnStyleCapsule;
+}
+
+static BOOL FRRoundStyle(LCFloatingReturnStyle style) {
+    return style != LCFloatingReturnStyleCapsule && style != LCFloatingReturnStyleDots;
 }
 
 static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSInteger hi) {
@@ -218,7 +226,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
 @property (nonatomic, strong) UIView *shadowView;
 @property (nonatomic, strong) UIVisualEffectView *materialView;
 @property (nonatomic, strong) UIImageView *iconView;
-@property (nonatomic, strong) CALayer *handleLight;
+@property (nonatomic, strong) UIView *handleLight;
 @property (nonatomic, assign) BOOL dragging;
 @property (nonatomic, strong) NSTimer *idleTimer;
 @property (nonatomic, assign) BOOL idle;
@@ -350,7 +358,11 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     UIImageView *icon = [UIImageView new];
     icon.contentMode = UIViewContentModeCenter;
     icon.userInteractionEnabled = NO;
-    [material.contentView addSubview:icon];
+    UIView *light = [UIView new];
+    light.userInteractionEnabled = NO;
+    [button addSubview:light];
+    self.handleLight = light;
+    [button addSubview:icon];
 
 
     __weak typeof(self) weakSelf = self;
@@ -375,7 +387,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
 }
 
 - (CGSize)buttonSizeForStyle:(LCFloatingReturnStyle)style scale:(CGFloat)scale {
-    if (style == LCFloatingReturnStyleCircle) {
+    if (FRRoundStyle(style)) {
         return CGSizeMake(round(46.0 * scale), round(46.0 * scale));
     }
     CGFloat width = FRFloatPref(kFRKeyCapsuleWidth, 22.0, 14.0, 40.0);
@@ -396,10 +408,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         appearance == 1 ? UIUserInterfaceStyleLight
         : appearance == 2 ? UIUserInterfaceStyleDark
                           : UIUserInterfaceStyleUnspecified;
-    CGFloat activeAlpha = FRFloatPref(kFRKeyOpacity, 0.78, 0.25, 1.0);
-    CGFloat idleAlpha = MIN(activeAlpha,
-                            FRFloatPref(kFRKeyIdleOpacity, 0.35, 0.1, 1.0));
-    self.button.alpha = self.idle ? idleAlpha : activeAlpha;
+    [self updateBrightness];
     self.button.docksLeft = !rightSide;
     self.materialView.layer.borderColor =
         [UIColor.separatorColor colorWithAlphaComponent:0.6].CGColor;
@@ -412,33 +421,38 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size}
                                                        cornerRadius:self.materialView.layer.cornerRadius];
     self.shadowView.layer.shadowPath = outline.CGPath;
-    [self.handleLight removeFromSuperlayer];
-    self.handleLight = nil;
-    NSInteger mode = FRIntPref(@"LCFloatingReturnMode", 0, 0, 3);
-    if (mode && !UIAccessibilityIsReduceMotionEnabled()) {
-        self.handleLight = LCHandleLight(outline, size, mode,
-            FRIntPref(@"LCFloatingReturnRgb", 3709439, 0, 16777215),
-            FRFloatPref(@"LCFloatingReturnIntensity", 0.55, 0.1, 1),
-            FRFloatPref(@"LCFloatingReturnSpeed", 1, 0.5, 2),
-            FRFloatPref(@"LCFloatingReturnLength", 56, 10, 100));
-        [self.button.layer addSublayer:self.handleLight];
-    }
+    [self updateLight:size];
+    CGFloat multiplier = FRFloatPref(@"LCFloatingReturnIconScale", 1, .6, 1.5);
+    NSInteger tint = FRBoolPref(@"LCFloatingReturnCustomTint", NO)
+        ? FRIntPref(@"LCFloatingReturnIconRGB", 3709439, 0, 16777215) : -1;
+    self.iconView.tintColor = LCIconTint(tint);
     if (style == LCFloatingReturnStyleDots) {
-        self.iconView.image = LCDotsGlyph(size);
-        self.iconView.tintColor = [UIColor.labelColor colorWithAlphaComponent:0.8];
+        self.iconView.image = LCDotsGlyph(size, multiplier);
         return;
     }
 
-    CGFloat symbolPt = FRClamp((style == LCFloatingReturnStyleCircle ? 19.0 : 13.0) * scale,
-                               10.0, 27.0);
+    CGFloat symbolPt = LCIconPoints(size, FRRoundStyle(style), scale, multiplier);
     UIImageSymbolConfiguration *cfg =
         [UIImageSymbolConfiguration configurationWithPointSize:symbolPt
                                                         weight:UIImageSymbolWeightSemibold];
-    NSString *symbol = style == LCFloatingReturnStyleCircle
-        ? @"house.fill"
-        : (rightSide ? @"chevron.left" : @"chevron.right");
+    NSString *symbol = LCReturnSymbol(style, rightSide);
     self.iconView.image = [UIImage systemImageNamed:symbol withConfiguration:cfg];
-    self.iconView.tintColor = UIColor.labelColor;
+}
+
+- (void)updateLight:(CGSize)size {
+    LCUpdateLight(self.handleLight, size, FRIntPref(@"LCFloatingReturnMode", 0, 0, 3),
+                  FRIntPref(@"LCFloatingReturnRgb", 3709439, 0, 16777215),
+                  FRFloatPref(@"LCFloatingReturnSpeed", 1, .5, 2),
+                  FRFloatPref(@"LCFloatingReturnLength", 56, 10, 100),
+                  self.window.hidden || self.window.windowScene.activationState != UISceneActivationStateForegroundActive);
+}
+
+- (void)updateBrightness {
+    CGFloat alpha = FRFloatPref(kFRKeyOpacity, .78, .25, 1);
+    if (self.idle) alpha = MIN(alpha, FRFloatPref(kFRKeyIdleOpacity, .35, .1, 1));
+    self.materialView.alpha = self.shadowView.alpha = self.iconView.alpha = alpha;
+    self.handleLight.alpha = self.idle ? FRFloatPref(@"LCFloatingReturnIdleLight", .45, 0, 1)
+                                      : FRFloatPref(@"LCFloatingReturnIntensity", .75, .1, 1);
 }
 
 - (void)layoutButtonAnimated:(BOOL)animated {
@@ -452,7 +466,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     CGSize size = [self buttonSizeForStyle:style scale:scale];
     UIEdgeInsets safe = self.hostView.safeAreaInsets;
 
-    CGFloat margin = style == LCFloatingReturnStyleCircle ? 10.0 : 5.0;
+    CGFloat margin = FRRoundStyle(style) ? 10.0 : 5.0;
     CGFloat storedMargin = FRFloatPref(kFRKeyEdgeMargin, -1.0, -1.0, 20.0);
     if (storedMargin >= 0.0) margin = storedMargin;
     CGFloat x = rightSide ? bounds.size.width - size.width - margin : margin;
@@ -466,6 +480,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         self.button.frame = target;
         self.shadowView.frame = self.button.bounds;
         self.materialView.frame = self.button.bounds;
+        self.handleLight.frame = self.button.bounds;
         self.iconView.frame = self.materialView.bounds;
     };
     if (animated) {
@@ -495,9 +510,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
         return;
     }
     self.idle = YES;
-    CGFloat active = FRFloatPref(kFRKeyOpacity, 0.78, 0.25, 1.0);
-    CGFloat faded = MIN(active, FRFloatPref(kFRKeyIdleOpacity, 0.35, 0.1, 1.0));
-    [UIView animateWithDuration:0.4 animations:^{ self.button.alpha = faded; }];
+    [UIView animateWithDuration:0.4 animations:^{ [self updateBrightness]; }];
 }
 
 - (void)wakeFromIdle {
@@ -505,8 +518,7 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     self.idleTimer = nil;
     if (self.idle) {
         self.idle = NO;
-        CGFloat active = FRFloatPref(kFRKeyOpacity, 0.78, 0.25, 1.0);
-        [UIView animateWithDuration:0.2 animations:^{ self.button.alpha = active; }];
+        [UIView animateWithDuration:0.2 animations:^{ [self updateBrightness]; }];
     }
 }
 
@@ -588,6 +600,13 @@ void LCFloatingReturnInstall(void) {
                             [manager installIfPossible];
                         }];
     }
+    for (NSNotificationName name in @[UIApplicationWillResignActiveNotification, UISceneWillDeactivateNotification]) {
+        [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if ([note.object isKindOfClass:UIScene.class] && note.object != manager.window.windowScene) return;
+            CALayer *light = manager.handleLight.layer.sublayers.firstObject;
+            if (light) LCSetLightPaused(light, YES);
+        }];
+    }
     [center addObserverForName:UIAccessibilityReduceMotionStatusDidChangeNotification
                          object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         [manager applyAppearance];
@@ -599,6 +618,7 @@ void LCFloatingReturnInstall(void) {
                             manager.window.hidden = YES;
                             manager.window = nil;
                             manager.hostView = nil;
+                            manager.handleLight = nil;
                             manager.button = nil;
                         }
                     }];

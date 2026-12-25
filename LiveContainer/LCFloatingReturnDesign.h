@@ -3,6 +3,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Persisted style IDs 1 and 3 are retired. Keep the preview and guest in sync.
+static inline NSString *LCReturnSymbol(NSInteger style, BOOL rightSide) {
+    switch (style) {
+        case 2: return @"house.fill";
+        case 4: return @"ellipsis";
+        case 5: return @"sparkles";
+        case 6: return @"square.stack.3d.up.fill";
+        case 7: return @"moon.stars.fill";
+        case 8: return @"paperplane.fill";
+        default: return rightSide ? @"chevron.left" : @"chevron.right";
+    }
+}
+
 // Shared, noninteractive Core Animation decoration for the host and guest.
 static inline CALayer *LCHandleLight(UIBezierPath *outline, CGSize size, NSInteger mode,
                                      NSInteger rgb, CGFloat intensity, CGFloat speed, CGFloat length) {
@@ -22,13 +35,17 @@ static inline CALayer *LCHandleLight(UIBezierPath *outline, CGSize size, NSInteg
     CABasicAnimation *motion;
     if (mode == 3) {
         // Two laps in one path let the luminous arc wrap without a gap.
-        UIBezierPath *laps = [outline copy];
-        [laps appendPath:outline];
+        CGRect inset = CGRectInset(light.bounds, 2.25, 2.25);
+        UIBezierPath *track = [UIBezierPath bezierPathWithRoundedRect:inset
+                                                       cornerRadius:MIN(inset.size.width, inset.size.height) / 2];
+        UIBezierPath *laps = [track copy];
+        [laps appendPath:track];
         CAShapeLayer *arc = [CAShapeLayer layer];
+        arc.frame = light.bounds;
         arc.path = laps.CGPath;
         arc.fillColor = nil;
         arc.strokeColor = color.CGColor;
-        arc.lineWidth = 4;
+        arc.lineWidth = 3.5;
         arc.lineCap = kCALineCapRound;
         arc.strokeEnd = .13;
         CABasicAnimation *end = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
@@ -70,8 +87,59 @@ static inline CALayer *LCHandleLight(UIBezierPath *outline, CGSize size, NSInteg
     return light;
 }
 
-static inline UIImage *LCDotsGlyph(CGSize size) {
-    CGFloat unit = MIN(size.width / 22.0, size.height / 66.0);
+static inline void LCSetLightPaused(CALayer *layer, BOOL paused) {
+    if (paused == (layer.speed == 0)) return;
+    if (paused) {
+        CFTimeInterval local = [layer convertTime:CACurrentMediaTime() fromLayer:nil];
+        layer.speed = 0;
+        layer.timeOffset = local;
+    } else {
+        CFTimeInterval offset = layer.timeOffset;
+        layer.speed = 1;
+        layer.timeOffset = 0;
+        layer.beginTime = 0;
+        layer.beginTime = [layer convertTime:CACurrentMediaTime() fromLayer:nil] - offset;
+    }
+}
+
+// The container belongs exclusively to the light. Brightness and lifecycle
+// changes must not replace a running animation or reset its phase.
+static inline void LCUpdateLight(UIView *host, CGSize size, NSInteger mode, NSInteger rgb,
+                                 CGFloat speed, CGFloat length, BOOL paused) {
+    CALayer *current = host.layer.sublayers.firstObject;
+    if (!mode || UIAccessibilityIsReduceMotionEnabled()) {
+        [current removeFromSuperlayer];
+        return;
+    }
+    NSString *key = [NSString stringWithFormat:@"%ld:%ld:%g:%g", (long)mode, (long)rgb, speed, length];
+    // UIKit may discard animations while a scene is detached.
+    CALayer *target = current.sublayers.firstObject;
+    BOOL lostMotion = !paused && (![target animationForKey:@"motion"] ||
+                                  (mode == 3 && ![target animationForKey:@"tip"]));
+    if (lostMotion || ![current.name isEqualToString:key] || !CGSizeEqualToSize(current.bounds.size, size)) {
+        [current removeFromSuperlayer];
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size}
+                                                        cornerRadius:MIN(size.width, size.height) / 2];
+        current = LCHandleLight(path, size, mode, rgb, 1, speed, length);
+        current.name = key;
+        [host.layer addSublayer:current];
+    }
+    LCSetLightPaused(current, paused);
+}
+
+static inline CGFloat LCIconPoints(CGSize size, BOOL roundStyle, CGFloat scale, CGFloat multiplier) {
+    CGFloat base = MIN(27, MAX(10, (roundStyle ? 19 : 13) * scale));
+    return MIN(base * multiplier, MIN(size.width, size.height) * .76);
+}
+
+static inline UIColor *LCIconTint(NSInteger rgb) {
+    if (rgb < 0) return UIColor.labelColor;
+    return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0
+                            blue:(rgb & 255) / 255.0 alpha:1];
+}
+
+static inline UIImage *LCDotsGlyph(CGSize size, CGFloat multiplier) {
+    CGFloat unit = MIN(size.width / 22.0, size.height / 66.0) * multiplier;
     CGSize canvas = CGSizeMake(6 * unit, 24 * unit);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:canvas];
     UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {

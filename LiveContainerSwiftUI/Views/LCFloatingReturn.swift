@@ -36,33 +36,52 @@ enum LCFloatingReturnPrefs {
 struct LCHandleSettings: DynamicProperty {
     @AppStorage("LCFloatingReturnMode", store: LCUtils.appGroupUserDefault) var mode: Int = 0
     @AppStorage("LCFloatingReturnRgb", store: LCUtils.appGroupUserDefault) var rgb: Int = 3709439
-    @AppStorage("LCFloatingReturnIntensity", store: LCUtils.appGroupUserDefault) var intensity: Double = 0.55
+    @AppStorage("LCFloatingReturnIntensity", store: LCUtils.appGroupUserDefault) var intensity: Double = 0.75
+    @AppStorage("LCFloatingReturnIdleLight", store: LCUtils.appGroupUserDefault) var idleLight = 0.45
+    @AppStorage("LCFloatingReturnCustomTint", store: LCUtils.appGroupUserDefault) var customTint = false
+    @AppStorage("LCFloatingReturnIconRGB", store: LCUtils.appGroupUserDefault) var iconRGB = 3709439
+    @AppStorage("LCFloatingReturnIconScale", store: LCUtils.appGroupUserDefault) var iconScale = 1.0
     @AppStorage("LCFloatingReturnSpeed", store: LCUtils.appGroupUserDefault) var speed: Double = 1
     @AppStorage("LCFloatingReturnLength", store: LCUtils.appGroupUserDefault) var length: Double = 56
+
+    var motionName: String {
+        switch mode {
+        case 1: return "lc.handle.breathe".loc
+        case 2: return "lc.handle.flow".loc
+        case 3: return "lc.handle.orbit".loc
+        default: return "lc.handle.off".loc
+        }
+    }
 
     func resetLight() {
         mode = 0
         rgb = 3709439
-        intensity = 0.55
+        intensity = 0.75
+        idleLight = 0.45
         speed = 1
         length = 56
     }
 }
 
-private struct LCHandleLightView: UIViewRepresentable, Equatable {
-    let outline: UIBezierPath
+private func handleColor(_ rgb: Binding<Int>) -> Binding<Color> {
+    Binding(get: {
+        Color(.sRGB, red: Double(rgb.wrappedValue >> 16 & 255) / 255,
+              green: Double(rgb.wrappedValue >> 8 & 255) / 255, blue: Double(rgb.wrappedValue & 255) / 255)
+    }, set: { color in
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+        guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: nil) else { return }
+        func byte(_ v: CGFloat) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
+        rgb.wrappedValue = (byte(r) << 16) | (byte(g) << 8) | byte(b)
+    })
+}
+
+private struct LCHandleLightView: UIViewRepresentable {
+    @Environment(\.scenePhase) private var phase
     let size: CGSize
     let mode: Int
     let rgb: Int
-    let intensity: Double
     let speed: Double
     let length: Double
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.size == rhs.size && lhs.mode == rhs.mode && lhs.rgb == rhs.rgb
-            && lhs.intensity == rhs.intensity && lhs.speed == rhs.speed && lhs.length == rhs.length
-            && lhs.outline.cgPath == rhs.outline.cgPath
-    }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -71,8 +90,7 @@ private struct LCHandleLightView: UIViewRepresentable, Equatable {
     }
 
     func updateUIView(_ view: UIView, context: Context) {
-        view.layer.sublayers?.forEach { $0.removeFromSuperlayer() }
-        view.layer.addSublayer(LCHandleLight(outline, size, mode, rgb, intensity, speed, length))
+        LCUpdateLight(view, size, mode, rgb, speed, length, phase != .active)
     }
 }
 
@@ -81,12 +99,21 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     // Retired values 1 and 3 fall back to capsule.
     case circle = 2
     case dots = 4
+    case sparkles = 5
+    case stack = 6
+    case moon = 7
+    case plane = 8
+    var isRound: Bool { self != .capsule && self != .dots }
     var id: Int { rawValue }
     var displayName: String {
         switch self {
         case .capsule: return "lc.floatingReturn.style.capsule".loc
         case .circle: return "lc.floatingReturn.style.circle".loc
         case .dots: return "lc.floatingReturn.style.dots".loc
+        case .sparkles: return "lc.floatingReturn.style.sparkles".loc
+        case .stack: return "lc.floatingReturn.style.stack".loc
+        case .moon: return "lc.floatingReturn.style.moon".loc
+        case .plane: return "lc.floatingReturn.style.plane".loc
         }
     }
     static func fromStoredRawValue(_ raw: Int) -> LCFloatingReturnStyle {
@@ -97,13 +124,13 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
         case .capsule, .dots:
             return CGSize(width: min(40, max(14, capsuleWidth)).rounded(),
                           height: min(110, max(36, capsuleHeight)).rounded())
-        case .circle: return CGSize(width: (46 * scale).rounded(), height: (46 * scale).rounded())
+        case .circle, .sparkles, .stack, .moon, .plane: return CGSize(width: (46 * scale).rounded(), height: (46 * scale).rounded())
         }
     }
     var edgeMargin: CGFloat {
         switch self {
         case .capsule, .dots: return 5
-        case .circle: return 10
+        case .circle, .sparkles, .stack, .moon, .plane: return 10
         }
     }
     /// User-adjusted edge margin (0...20, twice the circle's
@@ -149,45 +176,45 @@ struct LCFloatingReturnButtonView: View {
     /// Optional SF Symbol override (e.g. the multitask restore button).
     /// Nil keeps the floating return button's original icon.
     var iconSystemName: String? = nil
+    var baseOpacity = 1.0
+    var idle = false
 
     var body: some View {
         let size = style.size(scale: scale, capsuleWidth: capsuleWidth,
                               capsuleHeight: capsuleHeight)
         let cornerRadius = size.width * 0.5
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let iconName = iconSystemName ?? (style == .circle ? "house.fill"
-                                        : (rightSide ? "chevron.left" : "chevron.right"))
+        let iconName = iconSystemName ?? LCReturnSymbol(style.rawValue, rightSide)
         let glyph = style == .dots
-            ? Image(uiImage: LCDotsGlyph(size)).renderingMode(.template)
+            ? Image(uiImage: LCDotsGlyph(size, design.iconScale)).renderingMode(.template)
             : Image(systemName: iconName)
         let icon = glyph
-            .font(.system(size: min(27, max(10, (style == .circle ? 19 : 13) * scale)),
-                          weight: .semibold))
-            .foregroundStyle(.primary)
+            .font(.system(size: LCIconPoints(size, style.isRound, scale, design.iconScale), weight: .semibold))
+            .foregroundStyle(design.customTint ? Color(uiColor: LCIconTint(design.iconRGB)) : Color.primary)
             .frame(width: size.width, height: size.height)
         Group {
             if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
-                icon.glassEffect(.regular.interactive(), in: shape)
+                Color.clear.frame(width: size.width, height: size.height)
+                    .glassEffect(.regular.interactive(), in: shape)
             } else {
-                icon
-                    .background(.ultraThinMaterial, in: shape)
-                    .overlay(shape.stroke(Color(uiColor: .separator).opacity(0.6),
-                                          lineWidth: 0.5))
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.stroke(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5))
+                    .frame(width: size.width, height: size.height)
             }
         }
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+        .opacity(baseOpacity)
         .overlay {
             if design.mode != 0 && !reduceMotion {
-                let outline = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cornerRadius)
-                LCHandleLightView(outline: outline, size: size, mode: design.mode,
-                                  rgb: design.rgb, intensity: design.intensity,
+                LCHandleLightView(size: size, mode: design.mode, rgb: design.rgb,
                                   speed: design.speed, length: design.length)
-                    .equatable()
                     .frame(width: size.width, height: size.height)
+                    .opacity(idle ? design.idleLight : design.intensity)
                     .allowsHitTesting(false)
             }
         }
+        .overlay(icon.opacity(baseOpacity).allowsHitTesting(false))
         .contentShape(shape)
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
     }
 }
 
@@ -244,8 +271,8 @@ struct LCFloatingReturnHostOverlay: View {
                 let y = min(max(geometry.size.height * yRatio, minY), maxY)
                 LCFloatingReturnButtonView(style: style, scale: scale, rightSide: rightSide,
                                            capsuleWidth: capsuleWidth,
-                                           capsuleHeight: capsuleHeight)
-                    .opacity(isIdle ? min(opacity, idleOpacity) : opacity)
+                                           capsuleHeight: capsuleHeight,
+                                           baseOpacity: isIdle ? min(opacity, idleOpacity) : opacity, idle: isIdle)
                     .environment(\.colorScheme,
                                  (LCFloatingReturnAppearance(rawValue: appearanceRaw) ?? .system)
                                     .colorScheme ?? colorScheme)
@@ -361,23 +388,22 @@ struct LCFloatingReturnSettingsView: View {
                     Spacer()
                     LCFloatingReturnButtonView(style: style, scale: scale, rightSide: rightSide,
                                                capsuleWidth: capsuleWidth,
-                                               capsuleHeight: capsuleHeight)
-                        .opacity(opacity)
+                                               capsuleHeight: capsuleHeight, baseOpacity: opacity)
                         .environment(\.colorScheme, appearance.colorScheme ?? colorScheme)
                     Spacer()
                 }
                 .listRowBackground(Color.clear)
-                Picker(selection: Binding(
-                    get: { style.rawValue },
-                    set: { styleRaw = $0 }
-                )) {
-                    ForEach(LCFloatingReturnStyle.allCases) { style in
-                        Text(style.displayName).tag(style.rawValue)
-                    }
-                } label: {
-                    Text("lc.floatingReturn.style".loc)
+                LCIconGrid(selection: $styleRaw, rightSide: rightSide)
+                Toggle("lc.handle.tint".loc, isOn: design.$customTint)
+                if design.customTint {
+                    ColorPicker("lc.handle.iconColor".loc, selection: handleColor(design.$iconRGB), supportsOpacity: false)
                 }
-                .pickerStyle(.segmented)
+                HStack {
+                    Text("lc.handle.iconSize".loc)
+                    Slider(value: design.$iconScale, in: 0.6...1.5, step: 0.05)
+                        .accessibilityLabel(Text("lc.handle.iconSize".loc))
+                    Text("\(Int((design.iconScale * 100).rounded()))%").font(.caption.monospacedDigit())
+                }
                 Picker(selection: $appearanceRaw) {
                     ForEach(LCFloatingReturnAppearance.allCases) { appearance in
                         Text(appearance.displayName).tag(appearance.rawValue)
@@ -389,10 +415,13 @@ struct LCFloatingReturnSettingsView: View {
                 NavigationLink {
                     LCHandleEditor(style: style, scale: scale, rightSide: rightSide,
                                    capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight,
-                                   appearance: appearance, opacity: opacity)
+                                   appearance: appearance, opacity: opacity, idleOpacity: idleOpacity)
                 } label: {
-                    Label("lc.handle.effects".loc,
-                          systemImage: "slider.horizontal.3")
+                    HStack {
+                        Label("lc.handle.effects".loc, systemImage: "slider.horizontal.3")
+                        Spacer()
+                        Text(design.motionName).foregroundStyle(.secondary)
+                    }
                 }
                 if style == .capsule || style == .dots {
                     HStack {
@@ -487,6 +516,9 @@ struct LCFloatingReturnSettingsView: View {
             Button("lc.floatingReturn.reset".loc, role: .destructive) {
                 LCFloatingReturnPrefs.resetToDefaults()
                 design.resetLight()
+                design.customTint = false
+                design.iconRGB = 3709439
+                design.iconScale = 1
                 // Removing keys does not refresh @AppStorage in place, so
                 // mirror the defaults into the bound values as well.
                 enabled = true
@@ -549,6 +581,8 @@ private struct LCHandleEditor: View {
     let capsuleHeight: Double
     let appearance: LCFloatingReturnAppearance
     let opacity: Double
+    let idleOpacity: Double
+    @State private var previewIdle = false
     var design = LCHandleSettings()
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.colorScheme) private var scheme
@@ -564,26 +598,14 @@ private struct LCHandleEditor: View {
         }
     }
 
-    private var lightColor: Binding<Color> {
-        Binding(get: {
-            Color(.sRGB, red: Double(design.rgb >> 16 & 255) / 255,
-                  green: Double(design.rgb >> 8 & 255) / 255, blue: Double(design.rgb & 255) / 255)
-        }, set: { color in
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
-            guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: nil) else { return }
-            func byte(_ v: CGFloat) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
-            design.rgb = (byte(r) << 16) | (byte(g) << 8) | byte(b)
-        })
-    }
-
     var body: some View {
         let height = style.size(scale: scale, capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight).height
         let limit: CGFloat = verticalSizeClass == .compact ? 86 : 160
         VStack(spacing: 0) {
             LCFloatingReturnButtonView(style: style, scale: scale, rightSide: rightSide,
-                                       capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight)
+                                       capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight,
+                                       baseOpacity: previewIdle ? min(opacity, idleOpacity) : opacity, idle: previewIdle)
                 .environment(\.colorScheme, appearance.colorScheme ?? scheme)
-                .opacity(opacity)
                 .scaleEffect(min(1, limit / height), anchor: rightSide ? .trailing : .leading)
                 .frame(height: min(limit, max(86, height)))
                 .frame(maxWidth: .infinity, alignment: rightSide ? .trailing : .leading)
@@ -600,8 +622,10 @@ private struct LCHandleEditor: View {
                     }
                     .pickerStyle(.segmented)
                     if design.mode != 0 {
-                        ColorPicker("lc.handle.rgb".loc, selection: lightColor, supportsOpacity: false)
+                        ColorPicker("lc.handle.rgb".loc, selection: handleColor(design.$rgb), supportsOpacity: false)
+                        Toggle("lc.handle.previewIdle".loc, isOn: $previewIdle)
                         slider("lc.handle.intensity", design.$intensity, 0.1...1, 0.05)
+                        slider("lc.handle.idleLight", design.$idleLight, 0...1, 0.05)
                         slider("lc.handle.speed", design.$speed, 0.5...2, 0.1)
                         if design.mode != 3 {
                             slider("lc.handle.length", design.$length, 10...100, 1)
@@ -615,7 +639,46 @@ private struct LCHandleEditor: View {
                 Button("lc.handle.resetLight".loc) { design.resetLight() }
             }
         }
+        .onChange(of: design.mode) { if $0 == 0 { previewIdle = false } }
         .navigationTitle("lc.handle.effects".loc)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct LCIconGrid: View {
+    @Binding var selection: Int
+    let rightSide: Bool
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 66), spacing: 8)], spacing: 8) {
+            ForEach(LCFloatingReturnStyle.allCases) { item in
+                let selected = item == LCFloatingReturnStyle.fromStoredRawValue(selection)
+                Button {
+                    selection = item.rawValue
+                } label: {
+                    VStack(spacing: 5) {
+                        Group {
+                            if item == .dots {
+                                Image(uiImage: LCDotsGlyph(CGSize(width: 18, height: 56), 1))
+                            } else {
+                                Image(systemName: LCReturnSymbol(item.rawValue, rightSide))
+                            }
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: item.isRound ? 34 : 22, height: 34)
+                        .background(.thinMaterial, in: Capsule())
+                        Text(item.displayName).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 70)
+                    .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                    .background(Color.accentColor.opacity(selected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(item.displayName))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
     }
 }
