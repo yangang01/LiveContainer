@@ -3,51 +3,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Resting outline only, adapted from the floating menu's handle geometry.
-// Keep flares inside the configured height so the touch target stays predictable.
-typedef struct {
-    CGFloat width, height, corner, curve, extensionRatio, base, softness;
-} LCBeadGeometry;
-
-static inline CGSize LCBeadSize(LCBeadGeometry g, CGFloat scale) {
-    return CGSizeMake(round((g.width + g.base) * scale), round(g.height * scale));
-}
-
-static inline UIBezierPath *LCBeadOutline(CGSize size, BOOL rightSide, LCBeadGeometry g) {
-    CGFloat w = size.width, h = size.height;
-    CGFloat reach = w * g.width / (g.width + g.base);
-    CGFloat rx = reach * g.corner * .5;
-    CGFloat depth = MIN(w - rx, (w - reach + .586 * reach) * g.curve);
-    CGFloat normalTail = MIN(h * .24, w - reach + .675 * reach);
-    CGFloat tail = g.extensionRatio <= 1 ? normalTail * g.extensionRatio
-        : normalTail + (h * .34 - normalTail) * (g.extensionRatio - 1) / 1.5;
-    CGFloat ry = MIN(rx * .525 / .413, h * .5 - tail);
-    CGFloat bend = .725 + (g.softness - 1) * .38;
-    // Preserve curvature control when the flare already fills the available width.
-    CGFloat shoulder = bend * (.66 + .34 / g.curve);
-    CGFloat x = w - depth;
-    UIBezierPath *path = [UIBezierPath bezierPath];
-    [path moveToPoint:CGPointMake(w, 0)];
-    [path addCurveToPoint:CGPointMake(x, tail)
-            controlPoint1:CGPointMake(w, tail * bend)
-            controlPoint2:CGPointMake(x + depth * MIN(.98, shoulder), tail)];
-    [path addLineToPoint:CGPointMake(rx, tail)];
-    [path addCurveToPoint:CGPointMake(0, tail + ry)
-            controlPoint1:CGPointMake(rx * .425, tail)
-            controlPoint2:CGPointMake(0, tail + ry * .425)];
-    [path addLineToPoint:CGPointMake(0, h - tail - ry)];
-    [path addCurveToPoint:CGPointMake(rx, h - tail)
-            controlPoint1:CGPointMake(0, h - tail - ry * .425)
-            controlPoint2:CGPointMake(rx * .425, h - tail)];
-    [path addLineToPoint:CGPointMake(x, h - tail)];
-    [path addCurveToPoint:CGPointMake(w, h)
-            controlPoint1:CGPointMake(x + depth * MIN(.98, shoulder), h - tail)
-            controlPoint2:CGPointMake(w, h - tail * bend)];
-    [path closePath];
-    if (!rightSide) [path applyTransform:CGAffineTransformMake(-1, 0, 0, 1, w, 0)];
-    return path;
-}
-
 // Shared, noninteractive Core Animation decoration for the host and guest.
 static inline CALayer *LCHandleLight(UIBezierPath *outline, CGSize size, NSInteger mode,
                                      NSInteger rgb, CGFloat intensity, CGFloat speed, CGFloat length) {
@@ -115,20 +70,15 @@ static inline CALayer *LCHandleLight(UIBezierPath *outline, CGSize size, NSInteg
     return light;
 }
 
-static inline UIImage *LCHandleGlyph(CGSize size, BOOL bead) {
-    CGFloat unit = MIN(size.width / 22.0, size.height / (bead ? 80.0 : 66.0));
+static inline UIImage *LCDotsGlyph(CGSize size) {
+    CGFloat unit = MIN(size.width / 22.0, size.height / 66.0);
     CGSize canvas = CGSizeMake(6 * unit, 24 * unit);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:canvas];
     UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         [UIColor.whiteColor setFill];
-        if (bead) {
-            [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5*unit, unit, 3*unit, 22*unit)
-                                        cornerRadius:1.5*unit] fill];
-        } else {
-            for (int i = 0; i < 3; i++) {
-                CGFloat r = (i == 1 ? 2.5 : 1.8) * unit;
-                [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3*unit-r, (4+8*i)*unit-r, 2*r, 2*r)] fill];
-            }
+        for (int i = 0; i < 3; i++) {
+            CGFloat r = (i == 1 ? 2.5 : 1.8) * unit;
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(3*unit-r, (4+8*i)*unit-r, 2*r, 2*r)] fill];
         }
     }];
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];

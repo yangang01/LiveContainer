@@ -34,34 +34,11 @@ enum LCFloatingReturnPrefs {
 }
 
 struct LCHandleSettings: DynamicProperty {
-    @AppStorage("LCFloatingReturnWidth", store: LCUtils.appGroupUserDefault) var width: Double = 22
-    @AppStorage("LCFloatingReturnHeight", store: LCUtils.appGroupUserDefault) var height: Double = 80
-    @AppStorage("LCFloatingReturnCorner", store: LCUtils.appGroupUserDefault) var corner: Double = 0.83
-    @AppStorage("LCFloatingReturnCurve", store: LCUtils.appGroupUserDefault) var curve: Double = 1
-    @AppStorage("LCFloatingReturnExtensionRatio", store: LCUtils.appGroupUserDefault) var extensionRatio: Double = 1
-    @AppStorage("LCFloatingReturnBase", store: LCUtils.appGroupUserDefault) var base: Double = 0
-    @AppStorage("LCFloatingReturnSoftness", store: LCUtils.appGroupUserDefault) var softness: Double = 1
     @AppStorage("LCFloatingReturnMode", store: LCUtils.appGroupUserDefault) var mode: Int = 0
     @AppStorage("LCFloatingReturnRgb", store: LCUtils.appGroupUserDefault) var rgb: Int = 3709439
     @AppStorage("LCFloatingReturnIntensity", store: LCUtils.appGroupUserDefault) var intensity: Double = 0.55
     @AppStorage("LCFloatingReturnSpeed", store: LCUtils.appGroupUserDefault) var speed: Double = 1
     @AppStorage("LCFloatingReturnLength", store: LCUtils.appGroupUserDefault) var length: Double = 56
-
-    var geometry: LCBeadGeometry {
-        LCBeadGeometry(width: width, height: height, corner: corner, curve: curve,
-                       extensionRatio: extensionRatio, base: base, softness: softness)
-    }
-
-    func reset() {
-        width = 22
-        height = 80
-        corner = 0.83
-        curve = 1
-        extensionRatio = 1
-        base = 0
-        softness = 1
-        resetLight()
-    }
 
     func resetLight() {
         mode = 0
@@ -101,28 +78,22 @@ private struct LCHandleLightView: UIViewRepresentable, Equatable {
 
 enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     case capsule = 0
-    // Raw value 1 was the droplet style, removed; stored values
-    // migrate to capsule (see `fromStoredRawValue`).
+    // Retired values 1 and 3 fall back to capsule.
     case circle = 2
-    case bead = 3
     case dots = 4
     var id: Int { rawValue }
     var displayName: String {
         switch self {
         case .capsule: return "lc.floatingReturn.style.capsule".loc
         case .circle: return "lc.floatingReturn.style.circle".loc
-        case .bead: return "lc.floatingReturn.style.bead".loc
         case .dots: return "lc.floatingReturn.style.dots".loc
         }
     }
     static func fromStoredRawValue(_ raw: Int) -> LCFloatingReturnStyle {
         Self(rawValue: raw) ?? .capsule
     }
-    func size(scale: Double, capsuleWidth: Double = 22, capsuleHeight: Double = 66, bead: LCBeadGeometry? = nil) -> CGSize {
+    func size(scale: Double, capsuleWidth: Double = 22, capsuleHeight: Double = 66) -> CGSize {
         switch self {
-        case .bead:
-            if let bead { return LCBeadSize(bead, scale) }
-            return CGSize(width: (22 * scale).rounded(), height: (80 * scale).rounded())
         case .capsule, .dots:
             return CGSize(width: min(40, max(14, capsuleWidth)).rounded(),
                           height: min(110, max(36, capsuleHeight)).rounded())
@@ -132,7 +103,6 @@ enum LCFloatingReturnStyle: Int, CaseIterable, Identifiable {
     var edgeMargin: CGFloat {
         switch self {
         case .capsule, .dots: return 5
-        case .bead: return 0
         case .circle: return 10
         }
     }
@@ -168,16 +138,6 @@ enum LCFloatingReturnAppearance: Int, CaseIterable, Identifiable {
 /// The button's visual, shared by the settings preview and the host overlay
 /// and matched by the guest-side UIKit implementation: chrome material,
 /// continuous corners, hairline border, soft shadow.
-private struct LCBeadShape: Shape {
-    let geometry: LCBeadGeometry
-    let rightSide: Bool
-
-    func path(in rect: CGRect) -> Path {
-        Path(LCBeadOutline(rect.size, rightSide, geometry).cgPath)
-            .offsetBy(dx: rect.minX, dy: rect.minY)
-    }
-}
-
 struct LCFloatingReturnButtonView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var design = LCHandleSettings()
@@ -192,13 +152,13 @@ struct LCFloatingReturnButtonView: View {
 
     var body: some View {
         let size = style.size(scale: scale, capsuleWidth: capsuleWidth,
-                              capsuleHeight: capsuleHeight, bead: design.geometry)
+                              capsuleHeight: capsuleHeight)
         let cornerRadius = size.width * 0.5
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let iconName = iconSystemName ?? (style == .circle ? "house.fill"
                                         : (rightSide ? "chevron.left" : "chevron.right"))
-        let glyph = style == .dots || style == .bead
-            ? Image(uiImage: LCHandleGlyph(size, style == .bead)).renderingMode(.template)
+        let glyph = style == .dots
+            ? Image(uiImage: LCDotsGlyph(size)).renderingMode(.template)
             : Image(systemName: iconName)
         let icon = glyph
             .font(.system(size: min(27, max(10, (style == .circle ? 19 : 13) * scale)),
@@ -206,11 +166,7 @@ struct LCFloatingReturnButtonView: View {
             .foregroundStyle(.primary)
             .frame(width: size.width, height: size.height)
         Group {
-            if style == .bead {
-                let bead = LCBeadShape(geometry: design.geometry, rightSide: rightSide)
-                icon.background(.ultraThinMaterial, in: bead)
-                    .overlay(bead.stroke(.white.opacity(0.4), lineWidth: 0.7))
-            } else if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
+            if #available(iOS 26.0, *), SharedModel.isLiquidGlassEnabled {
                 icon.glassEffect(.regular.interactive(), in: shape)
             } else {
                 icon
@@ -221,9 +177,7 @@ struct LCFloatingReturnButtonView: View {
         }
         .overlay {
             if design.mode != 0 && !reduceMotion {
-                let outline = style == .bead
-                    ? LCBeadOutline(size, rightSide, design.geometry)
-                    : UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cornerRadius)
+                let outline = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cornerRadius)
                 LCHandleLightView(outline: outline, size: size, mode: design.mode,
                                   rgb: design.rgb, intensity: design.intensity,
                                   speed: design.speed, length: design.length)
@@ -243,7 +197,6 @@ struct LCFloatingReturnButtonView: View {
 /// to the apps tab; drag repositions and snaps to an edge, sharing the
 /// position with the guest-side button.
 struct LCFloatingReturnHostOverlay: View {
-    var design = LCHandleSettings()
     @EnvironmentObject private var sharedModel: SharedModel
     @AppStorage(LCFloatingReturnPrefs.enabledKey, store: LCUtils.appGroupUserDefault)
     private var enabled = true
@@ -280,7 +233,7 @@ struct LCFloatingReturnHostOverlay: View {
             GeometryReader { geometry in
                 let style = LCFloatingReturnStyle.fromStoredRawValue(styleRaw)
                 let size = style.size(scale: scale, capsuleWidth: capsuleWidth,
-                                      capsuleHeight: capsuleHeight, bead: design.geometry)
+                                      capsuleHeight: capsuleHeight)
                 let margin = style.effectiveEdgeMargin(stored: edgeMargin)
                 let x = rightSide
                     ? geometry.size.width - size.width / 2 - margin
@@ -438,7 +391,7 @@ struct LCFloatingReturnSettingsView: View {
                                    capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight,
                                    appearance: appearance, opacity: opacity)
                 } label: {
-                    Label((style == .bead ? "lc.handle.design" : "lc.handle.effects").loc,
+                    Label("lc.handle.effects".loc,
                           systemImage: "slider.horizontal.3")
                 }
                 if style == .capsule || style == .dots {
@@ -533,7 +486,7 @@ struct LCFloatingReturnSettingsView: View {
                             titleVisibility: .visible) {
             Button("lc.floatingReturn.reset".loc, role: .destructive) {
                 LCFloatingReturnPrefs.resetToDefaults()
-                design.reset()
+                design.resetLight()
                 // Removing keys does not refresh @AppStorage in place, so
                 // mirror the defaults into the bound values as well.
                 enabled = true
@@ -624,8 +577,7 @@ private struct LCHandleEditor: View {
     }
 
     var body: some View {
-        let height = style.size(scale: scale, capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight,
-                                bead: design.geometry).height
+        let height = style.size(scale: scale, capsuleWidth: capsuleWidth, capsuleHeight: capsuleHeight).height
         let limit: CGFloat = verticalSizeClass == .compact ? 86 : 160
         VStack(spacing: 0) {
             LCFloatingReturnButtonView(style: style, scale: scale, rightSide: rightSide,
@@ -639,17 +591,6 @@ private struct LCHandleEditor: View {
                 .background(LinearGradient(colors: [.indigo.opacity(0.65), .cyan.opacity(0.5)],
                                            startPoint: .topLeading, endPoint: .bottomTrailing))
             Form {
-                if style == .bead {
-                    Section("lc.handle.geometry".loc) {
-                        slider("lc.handle.width", design.$width, 14...34, 1)
-                        slider("lc.handle.height", design.$height, 56...140, 2)
-                        slider("lc.handle.corner", design.$corner, 0.55...1, 0.01)
-                        slider("lc.handle.curve", design.$curve, 0.4...2, 0.05)
-                        slider("lc.handle.extensionRatio", design.$extensionRatio, 0.4...2.5, 0.05)
-                        slider("lc.handle.base", design.$base, 0...16, 1)
-                        slider("lc.handle.softness", design.$softness, 0.4...1.6, 0.05)
-                    }
-                }
                 Section {
                     Picker("lc.handle.mode".loc, selection: design.$mode) {
                         Text("lc.handle.off".loc).tag(0)
@@ -671,14 +612,10 @@ private struct LCHandleEditor: View {
                 } footer: {
                     if reduceMotion && design.mode != 0 { Text("lc.handle.reduced".loc) }
                 }
-                if style == .bead {
-                    Button("lc.handle.reset".loc) { design.reset() }
-                } else {
-                    Button("lc.handle.resetLight".loc) { design.resetLight() }
-                }
+                Button("lc.handle.resetLight".loc) { design.resetLight() }
             }
         }
-        .navigationTitle((style == .bead ? "lc.handle.design" : "lc.handle.effects").loc)
+        .navigationTitle("lc.handle.effects".loc)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

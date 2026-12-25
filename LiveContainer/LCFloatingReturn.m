@@ -41,7 +41,6 @@ typedef NS_ENUM(NSInteger, LCFloatingReturnStyle) {
     LCFloatingReturnStyleCapsule = 0,
     // 1 was the droplet style, removed; stored values read as capsule.
     LCFloatingReturnStyleCircle = 2,
-    LCFloatingReturnStyleBead = 3,
     LCFloatingReturnStyleDots = 4,
 };
 
@@ -67,7 +66,7 @@ static CGFloat FRFloatPref(NSString *key, CGFloat fallback, CGFloat lo, CGFloat 
 static LCFloatingReturnStyle FRStylePref(void) {
     id value = [FRPrefs() objectForKey:kFRKeyStyle];
     NSInteger raw = [value isKindOfClass:NSNumber.class] ? [value integerValue] : 0;
-    return raw >= LCFloatingReturnStyleCircle && raw <= LCFloatingReturnStyleDots
+    return raw == LCFloatingReturnStyleCircle || raw == LCFloatingReturnStyleDots
         ? (LCFloatingReturnStyle)raw : LCFloatingReturnStyleCapsule;
 }
 
@@ -76,18 +75,6 @@ static NSInteger FRIntPref(NSString *key, NSInteger fallback, NSInteger lo, NSIn
     if (![value isKindOfClass:NSNumber.class]) return fallback;
     NSInteger v = [value integerValue];
     return v < lo ? lo : (v > hi ? hi : v);
-}
-
-static LCBeadGeometry FRBeadGeometry(void) {
-    return (LCBeadGeometry){
-        .width = FRFloatPref(@"LCFloatingReturnWidth", 22, 14, 34),
-        .height = FRFloatPref(@"LCFloatingReturnHeight", 80, 56, 140),
-        .corner = FRFloatPref(@"LCFloatingReturnCorner", 0.83, 0.55, 1),
-        .curve = FRFloatPref(@"LCFloatingReturnCurve", 1, 0.4, 2),
-        .extensionRatio = FRFloatPref(@"LCFloatingReturnExtensionRatio", 1, 0.4, 2.5),
-        .base = FRFloatPref(@"LCFloatingReturnBase", 0, 0, 16),
-        .softness = FRFloatPref(@"LCFloatingReturnSoftness", 1, 0.4, 1.6),
-    };
 }
 
 #pragma mark - Overlay views
@@ -391,9 +378,6 @@ static LCBeadGeometry FRBeadGeometry(void) {
     if (style == LCFloatingReturnStyleCircle) {
         return CGSizeMake(round(46.0 * scale), round(46.0 * scale));
     }
-    if (style == LCFloatingReturnStyleBead) {
-        return LCBeadSize(FRBeadGeometry(), scale);
-    }
     CGFloat width = FRFloatPref(kFRKeyCapsuleWidth, 22.0, 14.0, 40.0);
     CGFloat height = FRFloatPref(kFRKeyCapsuleHeight, 66.0, 36.0, 110.0);
     return CGSizeMake(round(width), round(height));
@@ -425,25 +409,9 @@ static LCBeadGeometry FRBeadGeometry(void) {
                        kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     self.materialView.layer.cornerRadius = size.width * 0.5;
     self.materialView.layer.maskedCorners = all;
-    self.shadowView.layer.shadowPath =
-        [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, size.width, size.height)
-                                   cornerRadius:self.materialView.layer.cornerRadius].CGPath;
-
     UIBezierPath *outline = [UIBezierPath bezierPathWithRoundedRect:(CGRect){CGPointZero, size}
-                                                       cornerRadius:size.width * .5];
-    if (style == LCFloatingReturnStyleBead) {
-        outline = LCBeadOutline(size, rightSide, FRBeadGeometry());
-        UIView *mask = [[UIView alloc] initWithFrame:(CGRect){CGPointZero, size}];
-        CAShapeLayer *silhouette = [CAShapeLayer layer];
-        silhouette.path = outline.CGPath;
-        silhouette.fillColor = UIColor.blackColor.CGColor;
-        [mask.layer addSublayer:silhouette];
-        self.materialView.layer.cornerRadius = 0;
-        self.materialView.maskView = mask;
-        self.shadowView.layer.shadowPath = outline.CGPath;
-    } else {
-        self.materialView.maskView = nil;
-    }
+                                                       cornerRadius:self.materialView.layer.cornerRadius];
+    self.shadowView.layer.shadowPath = outline.CGPath;
     [self.handleLight removeFromSuperlayer];
     self.handleLight = nil;
     NSInteger mode = FRIntPref(@"LCFloatingReturnMode", 0, 0, 3);
@@ -455,8 +423,8 @@ static LCBeadGeometry FRBeadGeometry(void) {
             FRFloatPref(@"LCFloatingReturnLength", 56, 10, 100));
         [self.button.layer addSublayer:self.handleLight];
     }
-    if (style == LCFloatingReturnStyleBead || style == LCFloatingReturnStyleDots) {
-        self.iconView.image = LCHandleGlyph(size, style == LCFloatingReturnStyleBead);
+    if (style == LCFloatingReturnStyleDots) {
+        self.iconView.image = LCDotsGlyph(size);
         self.iconView.tintColor = [UIColor.labelColor colorWithAlphaComponent:0.8];
         return;
     }
@@ -484,7 +452,7 @@ static LCBeadGeometry FRBeadGeometry(void) {
     CGSize size = [self buttonSizeForStyle:style scale:scale];
     UIEdgeInsets safe = self.hostView.safeAreaInsets;
 
-    CGFloat margin = style == LCFloatingReturnStyleCircle ? 10.0 : (style == LCFloatingReturnStyleBead ? 0 : 5.0);
+    CGFloat margin = style == LCFloatingReturnStyleCircle ? 10.0 : 5.0;
     CGFloat storedMargin = FRFloatPref(kFRKeyEdgeMargin, -1.0, -1.0, 20.0);
     if (storedMargin >= 0.0) margin = storedMargin;
     CGFloat x = rightSide ? bounds.size.width - size.width - margin : margin;
