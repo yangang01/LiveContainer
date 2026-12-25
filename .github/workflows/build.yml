@@ -8,11 +8,13 @@ on:
       - 'README.md'
       - 'screenshots/**'
       - '.github/workflows/**'
+      - '.github/scripts/stable_sources.py'
   pull_request:
     paths-ignore:
       - 'README.md'
       - 'screenshots/**'
       - '.github/workflows/**'
+      - '.github/scripts/stable_sources.py'
   workflow_dispatch:
 
 jobs:
@@ -60,12 +62,18 @@ jobs:
           echo "file_to_build=$file_to_build" >> $GITHUB_OUTPUT
       - name: Record build revision
         run: /usr/libexec/PlistBuddy -c "Add :LCBuildRevision string $GITHUB_SHA" LiveContainer/Info.plist
+      - name: Assign a monotonically increasing IPA build number
+        run: |
+          number=$((1000 + GITHUB_RUN_NUMBER))
+          build="$number.$GITHUB_RUN_ATTEMPT"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build" LiveContainer/Info.plist
+          echo "LC_BUILD=$build" >> "$GITHUB_ENV"
       - name: Archive
         env:
           scheme: ${{ steps.scheme.outputs.scheme }}
           filetype_parameter: ${{ steps.filetype_parameter.outputs.filetype_parameter }}
           file_to_build: ${{ steps.file_to_build.outputs.file_to_build }}
-        run: xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release
+        run: xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" -"$filetype_parameter" "$file_to_build" -sdk iphoneos -arch arm64 -configuration Release CURRENT_PROJECT_VERSION="$LC_BUILD"
       - name: Tar Build Artifact
         run: tar -cvf "$archive_path.xcarchive.tar" "$archive_path.xcarchive"
       - name: Upload a Build Artifact

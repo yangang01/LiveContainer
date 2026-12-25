@@ -1,0 +1,49 @@
+name: Sync stable AltStore sources
+on:
+  workflow_dispatch:
+  release:
+    types: [published, released, edited, deleted, unpublished]
+  workflow_run:
+    workflows: ["Xcode - Build", "Upload release assets"]
+    types: [completed]
+  schedule:
+    - cron: '37 4 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: stable-altstore-sources
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'yangang01/LiveContainer' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request'))
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Read signed app metadata and publish both stable feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_DIR: ${{ runner.temp }}/feeds
+        run: |
+          set -euo pipefail
+          mkdir -p "$SOURCE_DIR"
+          if git ls-remote --exit-code origin refs/heads/altstore >/dev/null; then
+            git fetch origin altstore
+            git show FETCH_HEAD:metadata.json > "$SOURCE_DIR/metadata.json"
+            base=$(git rev-parse FETCH_HEAD)
+          fi
+          python3 .github/scripts/stable_sources.py
+          if [[ -n "${base:-}" ]]; then
+            git switch -c altstore "$base"
+          else
+            git switch --orphan altstore
+          fi
+          cp "$SOURCE_DIR"/*.json .
+          git add apps.json sidestore.json metadata.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Refresh stable AltStore feeds"
+          git push origin HEAD:refs/heads/altstore
